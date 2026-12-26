@@ -62,6 +62,29 @@ Exit codes: `0` = PASS, `1` = FAIL, `2` = timeout / runtime error / missing RESU
 Each run writes `runs/<UTC timestamp>.log` with elapsed timestamps `[+SS.Ss]`, every
 tool call/result, the streamed assistant text, and the final RESULT.
 
+## Web UI (Streamlit)
+
+A local Streamlit app wraps the CLI for running and verifying journeys:
+
+```bash
+uv run streamlit run ui/app.py
+```
+
+Open <http://localhost:8501> in a browser.
+
+- **Run journey** — choose a scenario, model, browser mode, timeout, and reasoning mode.
+  The CLI runs as a subprocess and its log streams live into the page; the finished run's
+  verdict, checks, step table, and raw log are shown below.
+- **Verify a run** — pick any `runs/*.log` to see the verdict, consistency checks
+  (RESULT line present, no recorded error, tool-call count matches the footer, every
+  tool call has a result), a step table (time, tool, arguments, duration, result), and
+  the raw log for download.
+- **About** — a short description of the UI and its requirements.
+
+The UI needs the same prerequisites as the CLI (Ollama with `qwen3:4b`, Chromium; headed
+mode needs a display such as WSLg). Log parsing lives in `src/logview.py` and is
+unit-tested by `tests/test_logview.py`.
+
 ## Configuration
 
 Environment variables (read by `Settings.from_env()`):
@@ -158,11 +181,12 @@ those in deterministic scripted tests.
 ## Repository layout
 
 ```text
-src/        agent.py, browser.py, cli.py, config.py, prompts.py, tools.py
+src/        agent.py, browser.py, cli.py, config.py, logview.py, prompts.py, tools.py
+ui/         app.py (Streamlit journey UI)
 probes/     01_model_check.py, 02_toolkit_probe.py
 scenarios/  login_demo.md, sort_order.md, cart_count.md, checkout_total.md
 tests/      test_agent.py, test_cli.py, test_config.py, test_prompts.py,
-            test_result_parser.py, test_tools.py
+            test_logview.py, test_result_parser.py, test_tools.py
 docs/       current-state-spec.md, target-state-spec.md, implementation-plan.md,
             implementation-prompt.md, gate-report-g1-g2.md, gate-report-g3.md,
             gate-report-g4.md, gate-report-g5.md, system-architecture.md

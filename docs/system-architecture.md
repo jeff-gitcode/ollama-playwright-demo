@@ -1005,3 +1005,58 @@ Runner configuration: `pyproject.toml:21-24` — `testpaths = ["tests"]`, `pytho
 - [x] Distinguished automated vs manual vs missing verification; marked the inferred invalid-env path
 - [x] Noted tooling outside the repo (Ollama models, Chromium cache, `/tmp/mmdcheck` Mermaid CLI, gitignored `runs/`)
 - [x] Preserved all existing sections (Part I architecture, Part II detailed design, Part III user journeys)
+
+---
+
+# Part V — Streamlit Journey UI (addendum)
+
+- **Date:** 2026-12-26
+- **Scope:** local UI wrapper for running and verifying journeys (Part III J2/J3), added after Parts I–IV
+- **Note on earlier counts:** Part I §2/§4 and Part IV were written before this addendum (6 `src/` modules, 41 tests). With this addendum the codebase has 7 `src/` modules (+`src/logview.py`), `ui/app.py`, and 47 tests.
+
+## 45. Components
+
+| Component | Lines | Responsibility | Key symbols |
+|---|---|---|---|
+| `ui/app.py` | 274 | Streamlit 1.69.0 app: Run journey, Verify a run, About tabs | `main`, `run_journey`, `render_parsed`, `_summary_value`, `scenario_paths`, `recent_logs` |
+| `src/logview.py` | 239 | Parse `runs/*.log` (timestamped and legacy formats) and run deterministic verification checks | `parse_run_log`, `ParsedLog`, `LogStep`, `VerificationCheck`, `verification_checks` |
+| `tests/test_logview.py` | 112 | Unit tests for parsing, legacy format, missing RESULT/error continuation, missing tool result, footer FAIL | 6 tests (suite total 47) |
+
+```mermaid
+flowchart LR
+    U["User in browser"] --> UI["ui/app.py (Streamlit 1.69.0)"]
+    UI -->|"Run journey button"| P["subprocess: python -m src.cli --scenario ... --model ... --timeout ... --reasoning ..."]
+    P --> RUN["src/agent.py::run_task"]
+    RUN --> LOG["runs/UTC-timestamp.log"]
+    LOG --> LV["src/logview.py::parse_run_log"]
+    UI -->|"Verify a run tab: pick log"| LV
+    LV --> RP["ui/app.py::render_parsed: verdict, checks, step table, raw log"]
+```
+
+## 46. How the UI maps to the user journeys
+
+| Journey (Part III) | CLI path | UI path | Notes |
+|---|---|---|---|
+| J1 First-time setup | `uv sync`, probes, pytest | `uv run streamlit run ui/app.py` (after setup) | UI requires the same prerequisites; `uv sync` installs Streamlit from the dev group |
+| J2 Run a scenario | `uv run python -m src.cli --scenario …` | Run journey tab: scenario select, model, headless, timeout, reasoning → subprocess | Uses the same CLI (`src/cli.py:66-83`), no new execution path; output streams into the page (flush ≥0.25 s) |
+| J3 Diagnose/verify | Read `runs/*.log` manually | Verify a run tab / Latest run panel | `parse_run_log` extracts verdict, steps (tool, args, duration, result), errors; `verification_checks` evaluates 5 consistency checks |
+| J4–J6 | CLI + tests + gates | CLI + tests + gates (unchanged) | UI does not replace automated verification |
+
+## 47. UI verification evidence
+
+- `uv run pytest -q` → **47 passed** (6 new `tests/test_logview.py` tests: timestamped sample, all checks pass, missing RESULT + multiline error, tool call without result, footer FAIL, legacy unprefixed log).
+- Parser sweep: all **24** local `runs/*.log` files parse; footer tool-call counts match parsed step counts for all logs that record a count (the experimental `reasoning=off` log `095340Z` contains leaked model text that mimics log lines; its extra phantom steps are flagged by the “Every tool call has a result” check).
+- Streamlit server smoke: `uv run streamlit run ui/app.py --server.headless true --server.port 8765` → `/_stcore/health` returns `ok` in ≈12 s; no server-side errors.
+- Playwright UI smoke against the running page:
+  - title “UI Journey Tester” visible; tabs “Run journey”, “Verify a run”, “About” present;
+  - Verify tab rendered a real PASS log (`RESULT: PASS`, “Verification checks”, “Journey steps”);
+  - toggled “Headless browser”, set timeout 10 s, clicked “Run journey” → the page showed `Latest run`, `timeout after 10s`, `MISSING`, and exit code; a new log `runs/20261226T113533Z.log` was produced (`# error: timeout after 10s`, `# result: MISSING`);
+  - 0 orphan Chromium/Playwright-driver processes after the UI run.
+
+## 48. Limits and gaps of the UI addendum
+
+- Single-user local tool: while a journey runs, the Streamlit script thread blocks (one run at a time); no queue or cancellation button.
+- No authentication/exposure controls; bind it to localhost (default Streamlit behaviour) and do not expose it on a network.
+- Verify tab lists logs present on disk when the page reruns; externally created logs appear after a page refresh/rerun.
+- UI smoke test was performed manually with Playwright in this session; it is not a pytest test committed to the repo.
+- Allure 3 was evaluated but not adopted; the UI uses Streamlit from the Python dev dependency group (`pyproject.toml`).

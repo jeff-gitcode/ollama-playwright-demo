@@ -18,3 +18,6 @@ trace.zip
 
 # Local agent-skill links (machine-specific)
 .agents/
+
+# Streamlit local config
+.streamlit/

@@ -9,8 +9,8 @@
 | # | Mode | Log | Duration | Tool calls | Outcome |
 |---|---|---|---|---|---|
 | 1 | headed | `runs/20261226T084029Z.log` | 159.7 s | 7 | **PASS** (exit 0) |
-| 2 | headed | `runs/20261226T084329Z.log` | 143.4 s | 7 | **PASS** (exit 0) |
-| 3 | headed | `runs/20261226T084608Z.log` | 171.3 s | 7 | **PASS** (exit 0) |
+| 2 | headed | `runs/20261226T084329Z.log` | 143.4 s | 6 | **PASS** (exit 0) |
+| 3 | headed | `runs/20261226T084608Z.log` | 171.3 s | 6 | **PASS** (exit 0) |
 | 4 | headless | `runs/20261226T084921Z.log` | 264.3 s | 7 | **PASS** (exit 0) |
 
 All runs used the full observe→act sequence (`navigate_browser` → `get_elements` →
