@@ -104,7 +104,7 @@ sequenceDiagram
     participant AG as create_agent + middleware
     participant LLM as ChatOllama (Ollama)
     participant CH as Chromium
-    participant LOG as runs/<UTC>.log
+    participant LOG as runs/&lt;UTC&gt;.log
 
     User->>CLI: --scenario FILE | task text + flags
     CLI->>CFG: read OLLAMA_* / AGENT_* env
@@ -127,7 +127,7 @@ sequenceDiagram
         AG-->>RUN: message chunks + updates
         RUN->>LOG: [+SS.Ss] [assistant] / [tool_call] / [tool_result]
     end
-    RUN->>RUN: wait_for timeout; parse RESULT from last no-tool AIMessage
+    RUN->>RUN: wait_for timeout, then parse RESULT from last no-tool AIMessage
     RUN->>BR: close_browser() in finally
     RUN-->>CLI: RunResult(passed, result_line, duration_s, log_path, error, tool_calls)
     CLI-->>User: summary + exit 0 PASS / 1 FAIL / 2 error
