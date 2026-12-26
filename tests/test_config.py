@@ -13,7 +13,8 @@ def test_defaults() -> None:
     assert s.timeout_s == 600.0
     assert s.allowed_hosts == ()
     assert s.runs_dir == "runs"
-    assert s.recursion_limit == 25
+    assert s.recursion_limit == 60
+    assert s.reasoning == "default"
 
 
 def test_from_env_defaults(monkeypatch) -> None:
@@ -27,6 +28,7 @@ def test_from_env_defaults(monkeypatch) -> None:
         "AGENT_ALLOWED_HOSTS",
         "AGENT_RUNS_DIR",
         "AGENT_RECURSION_LIMIT",
+        "AGENT_REASONING",
     ):
         monkeypatch.delenv(name, raising=False)
     assert Settings.from_env() == Settings()
@@ -42,6 +44,7 @@ def test_from_env_overrides(monkeypatch) -> None:
     monkeypatch.setenv("AGENT_ALLOWED_HOSTS", "www.saucedemo.com, example.test")
     monkeypatch.setenv("AGENT_RUNS_DIR", "out/runs")
     monkeypatch.setenv("AGENT_RECURSION_LIMIT", "40")
+    monkeypatch.setenv("AGENT_REASONING", "off")
 
     s = Settings.from_env()
     assert s.model == "qwen3:8b"
@@ -53,6 +56,7 @@ def test_from_env_overrides(monkeypatch) -> None:
     assert s.allowed_hosts == ("www.saucedemo.com", "example.test")
     assert s.runs_dir == "out/runs"
     assert s.recursion_limit == 40
+    assert s.reasoning == "off"
 
 
 def test_settings_is_frozen() -> None:

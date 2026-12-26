@@ -8,10 +8,7 @@ def test_pass() -> None:
 
 
 def test_fail() -> None:
-    assert parse_result("RESULT: FAIL because the heading was missing") == (
-        False,
-        "RESULT: FAIL",
-    )
+    assert parse_result("The heading was missing.\nRESULT: FAIL") == (False, "RESULT: FAIL")
 
 
 def test_missing() -> None:
@@ -25,7 +22,7 @@ def test_last_match_wins() -> None:
 
 def test_markdown_wrapped_and_bulleted() -> None:
     assert parse_result("**RESULT: PASS**") == (True, "RESULT: PASS")
-    assert parse_result("- RESULT: FAIL - wrong price") == (False, "RESULT: FAIL")
+    assert parse_result("- RESULT: FAIL") == (False, "RESULT: FAIL")
     assert parse_result("`RESULT: PASS`") == (True, "RESULT: PASS")
     assert parse_result("> RESULT: PASS") == (True, "RESULT: PASS")
 
@@ -36,3 +33,12 @@ def test_crlf_and_lowercase() -> None:
 
 def test_substring_is_not_a_match() -> None:
     assert parse_result("NOTRESULT: PASS") == (None, "")
+
+
+def test_conditional_sentence_is_not_a_result_line() -> None:
+    text = "RESULT: PASS if the expected elements are present and we logged in; otherwise, RESULT: FAIL."
+    assert parse_result(text) == (None, "")
+
+
+def test_result_line_with_trailing_rationale_is_not_accepted() -> None:
+    assert parse_result("RESULT: PASS because the page says Products") == (None, "")

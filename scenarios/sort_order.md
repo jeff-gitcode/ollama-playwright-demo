@@ -1,0 +1,1 @@
+Open https://www.saucedemo.com/, log in using the demo account printed on the page, then switch the product sort order to Name (A to Z). Read the product names from the page and confirm they are in alphabetical ascending order. Report RESULT: PASS or RESULT: FAIL.

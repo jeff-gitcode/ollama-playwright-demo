@@ -1,0 +1,1 @@
+Open https://www.saucedemo.com/, log in using the demo account printed on the page, add any two products to the cart, and continue through checkout to the order summary step using test values Test / User / 10001 for the customer information form. Confirm that the 'Item total' shown equals the sum of the prices of the two items in the cart. Report RESULT: PASS or RESULT: FAIL.

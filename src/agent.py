@@ -21,7 +21,7 @@ from src.config import Settings
 from src.prompts import SYSTEM_PROMPT
 from src.tools import build_tools
 
-RESULT_RE = re.compile(r"^[\s>*`_\-]*RESULT:\s*(PASS|FAIL)\b", re.MULTILINE | re.IGNORECASE)
+RESULT_RE = re.compile(r"^[ \t>*`_\-]*RESULT:[ \t]*(PASS|FAIL)[ \t\r*`_.!]*$", re.MULTILINE | re.IGNORECASE)
 
 
 @dataclass
@@ -86,12 +86,17 @@ class SingleToolCallMiddleware(AgentMiddleware):
 
 def build_llm(settings: Settings) -> ChatOllama:
     """Create the local Ollama chat model used by the agent."""
-    return ChatOllama(
+    kwargs: dict = dict(
         base_url=settings.base_url,
         model=settings.model,
         temperature=settings.temperature,
         num_ctx=settings.num_ctx,
     )
+    if settings.reasoning == "on":
+        kwargs["reasoning"] = True
+    elif settings.reasoning == "off":
+        kwargs["reasoning"] = False
+    return ChatOllama(**kwargs)
 
 
 def build_agent(llm: ChatOllama, tools: list):
@@ -171,7 +176,6 @@ async def run_task(task: str, settings: Settings | None = None) -> RunResult:
                         continue
                     text = _content_text(getattr(chunk, "content", None))
                     if text:
-                        final_text += text
                         stream_piece(text)
                 elif mode == "updates":
                     for _node, update in (payload or {}).items():
@@ -179,7 +183,16 @@ async def run_task(task: str, settings: Settings | None = None) -> RunResult:
                             continue
                         for message in update.get("messages", []) or []:
                             if isinstance(message, AIMessage):
-                                for call in getattr(message, "tool_calls", None) or []:
+                                calls = getattr(message, "tool_calls", None) or []
+                                # Only the last assistant message without tool calls can
+                                # carry the final verdict; never parse an earlier turn.
+                                if calls:
+                                    final_text = ""
+                                else:
+                                    text = _content_text(getattr(message, "content", ""))
+                                    if text.strip():
+                                        final_text = text
+                                for call in calls:
                                     tool_call_count += 1
                                     log(
                                         "\n[tool_call] "

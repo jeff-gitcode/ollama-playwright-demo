@@ -46,7 +46,7 @@ def test_select_option_input_schema() -> None:
 
 
 def test_get_elements_enhanced_defaults() -> None:
-    assert set(DEFAULT_ELEMENT_ATTRIBUTES) == {"innerText", "id", "name", "type", "value"}
+    assert set(DEFAULT_ELEMENT_ATTRIBUTES) == {"innerText", "id", "name", "type", "value", "data-test"}
     assert GetElementsTool.model_fields["name"].default == "get_elements"
     parsed = GetElementsToolInput(selector="input")
     assert parsed.attributes == list(DEFAULT_ELEMENT_ATTRIBUTES)

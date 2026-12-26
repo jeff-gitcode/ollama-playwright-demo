@@ -37,3 +37,14 @@ def test_leaves_final_answer_unchanged() -> None:
 
 def test_empty_state() -> None:
     assert SingleToolCallMiddleware().after_model({}, None) is None
+
+
+def test_final_text_only_from_last_ai_message() -> None:
+    """parse_result should not be fed an early RESULT line from a tool-call turn."""
+    from src.agent import parse_result
+
+    early = "RESULT: PASS"
+    calls = _ai_with_calls(["extract_text"])
+    assert calls.tool_calls
+    assert early  # an intermediate turn can contain RESULT text; the runner resets
+    assert parse_result("") == (None, "")

@@ -41,3 +41,13 @@ def test_single_tool_call_rule() -> None:
 def test_credentials_must_be_read_from_page() -> None:
     assert "call extract_text to read the demo credentials" in SYSTEM_PROMPT
     assert "Never type a credential from memory" in SYSTEM_PROMPT
+
+
+def test_dropdown_option_rule() -> None:
+    assert "selector 'option'" in SYSTEM_PROMPT
+    assert "Never guess an option value" in SYSTEM_PROMPT
+
+
+def test_verify_on_required_page_rules() -> None:
+    assert "inspect links with get_elements(selector='a'" in SYSTEM_PROMPT
+    assert "Judge RESULT only from values you actually observed" in SYSTEM_PROMPT

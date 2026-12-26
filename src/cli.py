@@ -23,6 +23,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--timeout", type=float, help="Overall timeout in seconds (default 600)"
     )
     parser.add_argument("--model", help="Ollama model name (default qwen3:4b)")
+    parser.add_argument(
+        "--reasoning",
+        choices=["default", "on", "off"],
+        help="Model thinking mode (default: model default)",
+    )
     return parser
 
 
@@ -46,6 +51,8 @@ def make_settings(args: argparse.Namespace) -> Settings:
         overrides["timeout_s"] = args.timeout
     if args.model:
         overrides["model"] = args.model
+    if args.reasoning:
+        overrides["reasoning"] = args.reasoning
     return dataclasses.replace(settings, **overrides) if overrides else settings
 
 

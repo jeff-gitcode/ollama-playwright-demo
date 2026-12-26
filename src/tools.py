@@ -47,7 +47,7 @@ DEFAULT_ACTION_TIMEOUT_MS = 5_000
 # - visible_only=True appends '>> visible=1', which matches nothing in Playwright 1.66.1.
 CLICK_TIMEOUT_MS = 5_000
 # Upstream get_elements defaults to ['innerText'], which is empty for form controls.
-DEFAULT_ELEMENT_ATTRIBUTES = ("innerText", "id", "name", "type", "value")
+DEFAULT_ELEMENT_ATTRIBUTES = ("innerText", "id", "name", "type", "value", "data-test")
 
 
 def is_host_allowed(url: str, allowed_hosts: Iterable[str]) -> bool:
@@ -183,7 +183,8 @@ class SelectOptionTool(BaseBrowserTool):
     name: str = "select_option"
     description: str = (
         "Select an option in a <select> dropdown identified by a CSS selector. "
-        "Provide the option's value attribute (for example 'az' or 'lohi')."
+        "The value must be an option's value attribute read from the page via "
+        "get_elements(selector='option'); never guess it."
     )
     args_schema: Type[BaseModel] = SelectOptionToolInput
     playwright_timeout: float = DEFAULT_ACTION_TIMEOUT_MS
