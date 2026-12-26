@@ -304,3 +304,324 @@ Architecture-relevant evolution: the 9-tool layer and custom tools arrived in `d
 - [x] Identified affected components — §4 module inventory, §3 component diagram
 - [x] Generated/reviewed specification before implementation planning — `docs/current-state-spec.md`, `docs/target-state-spec.md`, `docs/implementation-plan.md`
 - [x] Marked target-state assumptions and open decisions — target spec §8, implementation plan §8
+
+---
+
+# Part II — System Detailed Design (deep dive)
+
+- **Date:** 2026-12-26 (same revision, HEAD `7da352e` at analysis time)
+- **Method:** `jeff-explore-code-skill` — complete line-level reads of all `src/*.py` modules (697 lines), probes (215 lines), and the 41 unit tests; cross-checked against run logs and gate reports
+- **Evidence limits:** CodeGraph/GitNexus unavailable (see §1); every statement below cites `file:line`. Items labelled *inference* follow from reading the code path but were not exercised at runtime.
+
+## 14. Detailed class and data model
+
+```mermaid
+classDiagram
+    class Settings {
+        +str model
+        +str base_url
+        +float temperature
+        +int num_ctx
+        +bool headless
+        +float timeout_s
+        +tuple allowed_hosts
+        +str runs_dir
+        +int recursion_limit
+        +str reasoning
+        +from_env() Settings
+    }
+    class RunResult {
+        +passed
+        +str result_line
+        +float duration_s
+        +Path log_path
+        +error
+        +int tool_calls
+    }
+    class BrowserSession {
+        +Playwright playwright
+        +AsyncBrowser browser
+    }
+    class FillToolInput {
+        +str selector
+        +str text
+    }
+    class FillTool {
+        +str name
+        +float playwright_timeout
+        +_run()
+        +_arun()
+    }
+    class GetElementsToolInput {
+        +str selector
+        +list attributes
+    }
+    class GetElementsTool {
+        +str name
+    }
+    class SelectOptionToolInput {
+        +str selector
+        +str value
+    }
+    class SelectOptionTool {
+        +str name
+        +float playwright_timeout
+        +_run()
+        +_arun()
+    }
+    class NavigateTool {
+        +tuple allowed_hosts
+    }
+    class SingleToolCallMiddleware {
+        +after_model(state, runtime)
+    }
+    class AgentMiddleware
+    AgentMiddleware <|-- SingleToolCallMiddleware
+    BrowserSession o-- Playwright
+    BrowserSession o-- AsyncBrowser
+    FillTool ..> FillToolInput : args_schema
+    GetElementsTool ..> GetElementsToolInput : args_schema
+    SelectOptionTool ..> SelectOptionToolInput : args_schema
+```
+
+### 14.1 Data structures
+
+| Structure | Definition | Fields / invariants |
+|---|---|---|
+| `Settings` (frozen dataclass) | `src/config.py:26-39` | `model="qwen3:4b"`, `base_url="http://localhost:11434"`, `temperature=0.5`, `num_ctx=8192`, `headless=False`, `timeout_s=600.0`, `allowed_hosts=()`, `runs_dir="runs"`, `recursion_limit=60`, `reasoning="default"` (defaults at `src/config.py:8-16`). Immutable: assignment raises `FrozenInstanceError` (test `test_settings_is_frozen`). |
+| `RunResult` (dataclass) | `src/agent.py:27-36` | `passed: bool \| None` (`None` = no verdict or error), `result_line: str` (`"RESULT: PASS"`/`"RESULT: FAIL"`/`""`), `duration_s: float`, `log_path: Path`, `error: str \| None`, `tool_calls: int`. |
+| `BrowserSession` (dataclass) | `src/browser.py:19-24` | Holds both the `Playwright` driver and the launched `AsyncBrowser` so both can be closed (browser first, then driver). |
+| `FillToolInput` (pydantic) | `src/tools.py:97-101` | `selector: str` (required), `text: str` (required). |
+| `GetElementsToolInput` (pydantic) | `src/tools.py:147-160` | `selector: str` (required); `attributes: List[str]` default factory returns `["innerText","id","name","type","value","data-test"]` (`DEFAULT_ELEMENT_ATTRIBUTES`, `src/tools.py:50`). |
+| `SelectOptionToolInput` (pydantic) | `src/tools.py:173-177` | `selector: str`, `value: str` (both required). |
+| `SingleToolCallMiddleware` | `src/agent.py:66-84` | Subclass of `AgentMiddleware`; implements `after_model(state, runtime)` only. |
+
+### 14.2 Configuration parsing (algorithm)
+
+`Settings.from_env()` (`src/config.py:42-55`):
+
+1. `model` ← `OLLAMA_MODEL` (default `qwen3:4b`).
+2. `base_url` ← `OLLAMA_BASE_URL`; `temperature` ← `float(AGENT_TEMPERATURE)`; `num_ctx` ← `int(AGENT_NUM_CTX)`.
+3. `headless` ← `_env_bool("AGENT_HEADLESS", False)`: true only for stripped lower values in `{"1","true","yes","on"}` (`src/config.py:19-23`).
+4. `timeout_s` ← `float(AGENT_TIMEOUT_S)`; `runs_dir` ← `AGENT_RUNS_DIR`.
+5. `allowed_hosts` ← `AGENT_ALLOWED_HOSTS` split on `,`, each stripped, empty parts dropped (`src/config.py:43,51`).
+6. `recursion_limit` ← `int(AGENT_RECURSION_LIMIT)`; `reasoning` ← `AGENT_REASONING` (no validation; `build_llm` only recognises `"on"` and `"off"`, anything else behaves as default — `src/agent.py:95-98`).
+7. *Inference:* malformed numeric env values raise `ValueError` inside `make_settings` (`src/cli.py:45-56`), which is outside `main`'s only `try` block (`src/cli.py:69-73`), so they surface as an uncaught traceback. No test or run log exercises this path.
+
+## 15. CLI detailed control flow
+
+`build_parser` (`src/cli.py:15-31`) declares:
+
+| Argument | Type / behaviour | Default |
+|---|---|---|
+| `task` (positional, optional) | Task text | — |
+| `--scenario PATH` | File read as UTF-8 and stripped | — |
+| `--headless` | `store_true`; sets `headless=True` | false |
+| `--timeout SECONDS` | `float`; overrides `timeout_s` | settings default |
+| `--model NAME` | overrides `model` | settings default |
+| `--reasoning {default,on,off}` | overrides `reasoning` | settings default |
+
+`resolve_task` (`src/cli.py:34-42`) precedence:
+
+1. If `--scenario` is given: read file, strip; empty file → `ValueError("Scenario file is empty: …")`.
+2. Else if positional task is non-blank after strip → return it.
+3. Else `ValueError("Provide a task string or --scenario FILE")`.
+
+`main` (`src/cli.py:66-83`): parse args → `resolve_task` (a `ValueError` is converted with `parser.error`, which prints usage and exits 2) → `make_settings` (`Settings.from_env()` + `dataclasses.replace` for only the flags supplied, `src/cli.py:45-56`) → `asyncio.run(run_task(task, settings))` (`src/cli.py:75`) → print `=== SUMMARY ===` block (`result`, `log`, `duration_s`, `tool_calls`, optional `error`) → return `exit_code(result)`.
+
+`exit_code` (`src/cli.py:59-63`): `error is not None or passed is None` → **2**; `passed is True` → **0**; `passed is False` → **1**.
+
+## 16. Browser lifecycle detailed design
+
+1. `open_browser(headless)` (`src/browser.py:27-35`): `playwright = await async_playwright().start()` → `browser = await playwright.chromium.launch(headless=headless)`; if launch raises, `await playwright.stop()` and re-raise (`src/browser.py:30-34`); otherwise return `BrowserSession(playwright, browser)`.
+2. *Why not the toolkit helper:* `langchain_community.tools.playwright.utils.create_async_playwright_browser` is a synchronous function that calls `run_until_complete` on a fresh loop (`src/browser.py:3-8` docstring; verified package source). It cannot run inside the agent's async loop and exposes no handle to stop the driver.
+3. **Lazy context/page:** no page is created in `open_browser`. Upstream `aget_current_page(browser)` creates a context + page when `browser.contexts` is empty and otherwise returns `context.pages[-1]`; all 9 tools share that single active page.
+4. `close_browser(session)` (`src/browser.py:38-45`): `None` → no-op; else `try: await session.browser.close() finally: await session.playwright.stop()`.
+5. No explicit viewport, tracing, video, or screenshots are configured anywhere in `src/` — the only evidence artifact is the text log.
+
+## 17. Tool layer detailed design
+
+### 17.1 `build_tools` algorithm (`src/tools.py:223-255`)
+
+1. Normalise `allowed_hosts = tuple(allowed_hosts)`.
+2. `toolkit = PlayWrightBrowserToolkit.from_browser(async_browser=async_browser)` → `toolkit.get_tools()` yields the 7 upstream tools.
+3. Per tool: `click_element` → new `ClickTool(async_browser=..., visible_only=False, playwright_timeout=CLICK_TIMEOUT_MS)` (`src/tools.py:231-238`; constant 5000 at L48); `get_elements` → `GetElementsTool(async_browser=...)` (L239-240); `navigate_browser` → `NavigateTool(async_browser=..., allowed_hosts=allowed_hosts)` (L241-244); everything else appended unchanged (L245-246).
+4. Append `FillTool(async_browser=...)` and `SelectOptionTool(async_browser=...)` (L247-248).
+5. Name check: `len(names) != len(EXPECTED_TOOL_NAMES)` or `set(names) != set(EXPECTED_TOOL_NAMES)` → `RuntimeError` (L250-254). `EXPECTED_TOOL_NAMES` = 7 upstream + `fill_element`, `select_option` (L33-43).
+6. Return the list (L255).
+
+### 17.2 Per-tool behavioural contract
+
+| Tool | Input schema | Execution | Success string | Failure string (no exception) |
+|---|---|---|---|---|
+| `navigate_browser` | upstream `url` (http/https scheme validated by upstream `NavigateToolInput`) | `is_host_allowed` gate → upstream `page.goto(url)` | `Navigating to <url> returned status code <status>` (`status` = `"unknown"` if no response) | `Navigation to '<host>' is not allowed (allowed hosts: …)` (`src/tools.py:73-76`) |
+| `get_elements` | `selector: str`; `attributes` (default six names, `src/tools.py:50,154-160`) | upstream `page.query_selector_all(selector)`; `innerText` → `element.inner_text()`, other names → `element.get_attribute(name)`; JSON list, `ensure_ascii=False` | JSON array (empty attributes/blank values omitted by upstream) | `[]` when nothing matches |
+| `click_element` | upstream `selector: str` | `page.click(selector, strict=False, timeout=5000)`; `visible_only=False` means no `>> visible=1` suffix | `Clicked element '<selector>'` | `Unable to click on element '<selector>'` (only `PlaywrightTimeoutError` is caught) |
+| `fill_element` | `selector`, `text` | `page.fill(selector, text, timeout=5000)` via `aget_current_page` (`src/tools.py:130-144`) | `Filled '<selector>'` (never echoes `text`, comment L143) | `Unable to fill '<selector>'` |
+| `select_option` | `selector`, `value` | `page.select_option(selector, value, timeout=5000)` (`src/tools.py:207-220`) | `Selected '<value>' in '<selector>'` | `Unable to select '<value>' in '<selector>'` |
+| `extract_text` | none | upstream page inner text | page text | — |
+| `extract_hyperlinks` | `absolute_urls` (upstream) | upstream link extraction | JSON list | — |
+| `previous_webpage` | none | upstream `page.go_back()` | upstream message | — |
+| `current_webpage` | none | upstream `page.url` | URL string | — |
+
+All three custom tools and the `NavigateTool` subclass implement **both** sync `_run` and async `_arun` (e.g. `src/tools.py:78-94, 115-144, 192-220`), because `BaseTool._run` is abstract. Sync paths are unused by the agent (it always calls `arun` through the async graph).
+
+### 17.3 Host allowlist algorithm (`is_host_allowed`, `src/tools.py:53-65`)
+
+```
+entries = [e.strip().lower().lstrip(".") for e in allowed_hosts if e.strip()]
+if not entries: return True                      # demo default: any http/https host
+host = urlparse(url).hostname.lower()
+if not host: return False
+return any(host == entry or host.endswith("." + entry) for entry in entries)
+```
+
+- Exact match and subdomain match are accepted (`saucedemo.com` allows `www.saucedemo.com`).
+- Unparseable URLs and disallowed hosts produce a tool **string** (`_blocked`) rather than an exception, so the model can adapt.
+- Scheme restriction (`http`/`https`) comes from the upstream `NavigateToolInput` model validator.
+
+## 18. Agent assembly, middleware, and stream processing
+
+### 18.1 `build_llm` and `build_agent`
+
+- `build_llm(settings)` (`src/agent.py:87-99`): passes `base_url`, `model`, `temperature`, `num_ctx` to `ChatOllama`; adds `reasoning=True` for `"on"` and `reasoning=False` for `"off"`; omits it for `"default"` (Ollama default thinking behaviour).
+- `build_agent(llm, tools)` (`src/agent.py:102-109`): `create_agent(model=llm, tools=tools, system_prompt=SYSTEM_PROMPT, middleware=[SingleToolCallMiddleware()])`. No checkpointer, response format, or memory is configured.
+
+### 18.2 `SingleToolCallMiddleware.after_model` (`src/agent.py:75-84`)
+
+1. `messages = state.get("messages") or []`; empty → return `None` (no update).
+2. `last = messages[-1]`; `calls = last.tool_calls or []`.
+3. If `len(calls) <= 1` → return `None`.
+4. Else `trimmed = last.model_copy(update={"tool_calls": calls[:1]})` (same message id) and return `{"messages": [trimmed]}`, which replaces the message in the `add_messages` reducer and leaves only the first tool call to execute.
+
+Unit tests: trims multiple calls to first, leaves single call untouched, leaves final answer untouched, empty state (`tests/test_agent.py`).
+
+### 18.3 Stream event routing (`consume`, `src/agent.py:166-205`)
+
+```mermaid
+flowchart TD
+    A["agent.astream(input, stream_mode=['messages','updates'], config={'recursion_limit': N})"]
+    A -->|messages| M1{"metadata.langgraph_node == 'model'?"}
+    M1 -->|no, e.g. 'tools'| M2["ignore"]
+    M1 -->|yes| M3["_content_text(chunk.content)<br/>if non-empty: stream_piece() to stdout + log"]
+    A -->|updates| U1["for each node update: for message in update['messages']"]
+    U1 --> U2{"message type"}
+    U2 -->|AIMessage| U3{"tool_calls non-empty?"}
+    U3 -->|yes| U4["final_text = ''<br/>tool_call_count += len(calls)<br/>log each [tool_call] name + json(args)"]
+    U3 -->|no| U5["if content.strip(): final_text = content"]
+    U2 -->|ToolMessage| U6["log [tool_result] name: content"]
+```
+
+Key properties:
+
+- `final_text` is **only** set by an `AIMessage` without tool calls; a tool-calling turn resets it to `""` (`src/agent.py:185-194`). Text from earlier turns or conditional sentences therefore cannot become the verdict.
+- Toggle variables `streaming` (log writer) and counters are closed over by `log`, `stream_piece`, and `consume` (`src/agent.py:124-150, 167`).
+- `_content_text` (`src/agent.py:48-63`) accepts `str` or a list of `str`/dict blocks: only `{"type": "text", "text": …}` and `{"content": str}` blocks are kept; anything else yields `""`. qwen3 thinking chunks observed as empty-content chunks are ignored.
+- Nodes other than `model` (notably `tools`) are ignored in `messages` mode; tool outputs are logged from `updates` mode instead (avoiding duplication).
+
+## 19. `run_task` algorithm (line-by-line contract)
+
+1. **Setup** (`src/agent.py:114-119`): `settings = settings or Settings.from_env()`; `mkdir -p runs_dir`; `stamp = UTC "%Y%m%dT%H%M%SZ"`; `log_path = runs_dir/<stamp>.log`; open UTF-8 handle.
+2. **State** (`src/agent.py:120-127`): `start = perf_counter()`; `session=None`, `error=None`, `final_text=""`, `tool_call_count=0`, `streaming=False`.
+3. **Log helpers** (`src/agent.py:129-150`): `_ts()` → `[+%6.1fs]`; `log(line)` resets `streaming`, prints and writes `f"{_ts()} {line}"` (empty line stays empty); `stream_piece(text)` writes `\n{_ts()} [assistant] ` once per assistant block, then raw tokens to stdout + file with flush.
+4. **Header** (`src/agent.py:152-159`): `# task`, `# model: …` (settings snapshot), `# started_at_utc`.
+5. **Resource setup** (`src/agent.py:161-164`): `session = await open_browser(headless)`; `tools = build_tools(session.browser, allowed_hosts=settings.allowed_hosts)`; `agent = build_agent(build_llm(settings), tools)`. Any exception → outer `except` (`L213-214`) sets `error = "<Type>: <message>"`.
+6. **Run loop** (`src/agent.py:166-212`): `await asyncio.wait_for(consume(), timeout=settings.timeout_s)`. `TimeoutError` → `error = "timeout after {timeout_s:g}s"`; any other `Exception` → `error = "<Type>: <message>"`.
+7. **Teardown and verdict** (`src/agent.py:215-229`): always `await close_browser(session)`; a close error is recorded only if `error is None`. `duration_s = perf_counter() - start`. `passed, result_line = (None, "")` when `error` is set, else `parse_result(final_text)`. Footer lines: `# duration_s`, `# tool_calls`, optional `# error`, `# result: RESULT: … | MISSING`. Close file.
+8. **Return** (`src/agent.py:231-238`): `RunResult(passed, result_line, duration_s, log_path, error, tool_calls)`.
+
+**Log grammar (evidence from 21 run logs):**
+
+| Line shape | Meaning |
+|---|---|
+| `[+  48.1s] # task: …` / `# model: …` / `# started_at_utc: …` | Run header (settings snapshot, no secrets) |
+| `[+  48.1s]` then newline `[tool_call] <name> <json args>` | One AI tool call (each call counted) |
+| `[+  48.6s] [tool_result] <name>: <text>` | Tool result string (may contain newlines/JSON) |
+| `[+  50.0s]` + newline `[assistant] <streamed text>` | Assistant content for one model turn |
+| `[+ 143.4s] # duration_s: …` · `# tool_calls: …` · `# error: …` · `# result: …` | Footer |
+
+## 20. RESULT parsing semantics
+
+`RESULT_RE` (`src/agent.py:24`):
+
+```
+^[ \t>*`_\-]*RESULT:[ \t]*(PASS|FAIL)[ \t\r*`_.!]*$
+```
+
+with `MULTILINE | IGNORECASE`. `parse_result` (`src/agent.py:39-45`) returns the **last** match, uppercases the verdict, and normalises to `"RESULT: PASS"` / `"RESULT: FAIL"`; no match → `(None, "")`.
+
+| Input example | Result | Reason |
+|---|---|---|
+| `RESULT: PASS` | `(True, "RESULT: PASS")` | Exact line |
+| `- **RESULT: FAIL**` | `(False, "RESULT: FAIL")` | Optional markdown prefix/suffix |
+| `RESULT: PASS because the page says Products` | `(None, "")` | Trailing rationale rejected (line not exact) |
+| `RESULT: PASS if elements exist; otherwise RESULT: FAIL.` | `(None, "")` | Conditional sentence rejected |
+| Two lines, FAIL then PASS | `(True, "RESULT: PASS")` | Last match wins |
+| No match | `(None, "")` | Missing → exit 2 |
+
+`tests/test_result_parser.py` covers these cases (9 tests). If a run ended with an error, `parse_result` is not called and `passed=None` (exit 2) even if an earlier turn contained a valid RESULT line.
+
+## 21. Concurrency and execution model
+
+- **One event loop:** `asyncio.run(run_task(...))` in `src/cli.py:75`; all browser, tool, and model calls are async.
+- **One browser session per task:** `run_task` opens exactly one `BrowserSession`; all tools resolve the same active page through upstream `aget_current_page` (`context.pages[-1]`).
+- **Serialized tool calls:** the middleware trims multi-call AI messages to one call; therefore the LangGraph tools node executes one action at a time (unit-tested in `tests/test_agent.py`).
+- **Timeout cancellation:** `asyncio.wait_for` cancels `consume()` after `timeout_s`; `finally` still closes the browser and writes the footer.
+- **No threads/worker pools** in application code; concurrency is limited to the Playwright driver process, Chromium processes, and HTTP calls to Ollama.
+- **Observed model behaviour:** qwen3:4b streams many empty-content thinking chunks before each tool call or final answer (probe experiment); they are not logged or counted.
+
+## 22. Failure taxonomy (source → detection → outcome)
+
+| Failure | Where detected | State stored | Exit | Evidence |
+|---|---|---|---|---|
+| Missing task and no `--scenario`, or empty scenario file | `resolve_task` → `parser.error` (`src/cli.py:34-42, 69-72`) | argparse usage error | 2 | Code path (argparse convention); *inference* |
+| Invalid numeric env var (e.g. `AGENT_TIMEOUT_S=abc`) | `Settings.from_env` (`src/config.py:47-54`) called from `main` outside `try` | uncaught `ValueError` | process error | *Inference from code path; not exercised* |
+| Browser launch or agent setup failure | outer `except` (`src/agent.py:213-214`) | `error = "<Type>: <msg>"` | 2 | Code path |
+| Run timeout | `asyncio.wait_for` (`src/agent.py:208-210`) | `error = "timeout after Ns"` | 2 | Run `runs/20261226T085403Z.log` (`--timeout 3`) |
+| Graph step limit exceeded | `GraphRecursionError` caught at `src/agent.py:211-212` | `error = "GraphRecursionError: Recursion limit of N reached …"` | 2 | Run `runs/20261226T091644Z.log` (limit 25) |
+| Click/fill/select action timeout | respective tool catches `PlaywrightTimeoutError` → returns string (`src/tools.py:125-128, 139-144, 217-220`) | tool result string; model may recover | 0/1 from final verdict | Observed in `runs/20261226T082759Z.log` and gate-report runs |
+| Malformed CSS selector (syntax error) | Playwright raises a non-timeout error inside the tool; propagates through `astream` | `error = "Error: Page.click: Unexpected token …"` | 2 | Run `runs/20261226T100537Z.log` (`qwen3:1.7b` trial) |
+| No exact RESULT line in final message | `parse_result` → `(None, "")` (`src/agent.py:222`) | `result_line=""`, `passed=None` | 2 (`MISSING`) | Run `runs/20261226T095237Z.log` (`llama3.2:3b` stopped after 1 call) |
+| Model's final verdict FAIL | `parse_result` → `(False, "RESULT: FAIL")` | `passed=False` | 1 | Run `runs/20261226T085431Z.log` (false-heading scenario) |
+| Early/conditional RESULT text | Final-message-only rule + strict regex (`src/agent.py:185-194, 24`) | ignored | — | Unit tests + `qwen2.5:3b` / `phi4-mini` trials |
+
+## 23. Design rationale and change guide
+
+### 23.1 Rationale traceability
+
+| Design choice | Implementation | Evidence / delta |
+|---|---|---|
+| Async Playwright started directly (not toolkit helper) | `src/browser.py:27-35` | D-2; helper is synchronous |
+| `ClickTool(visible_only=False, playwright_timeout=5000)` | `src/tools.py:48, 231-238` | D-3; `>> visible=1` matched 0 elements; 1 s timeout failed |
+| `GetElementsTool` default attributes six names | `src/tools.py:50, 147-170` | D-8, D-15 |
+| One tool call per turn | `src/agent.py:66-84` + prompt rule | D-9 |
+| Default thinking kept; `--reasoning` flag added | `src/agent.py:87-99`; `src/config.py:16,39` | D-10, D-20 |
+| Strict line-anchored RESULT parser, final message only | `src/agent.py:24, 39-45, 185-194` | D-19 |
+| Recursion limit 60 | `src/config.py:15` | D-16 |
+| Host allowlist | `src/tools.py:53-94, 223-244` | D-12 |
+
+### 23.2 Extending the system
+
+- **Add a browser tool:** subclass `BaseBrowserTool`, define a `BaseModel` input schema, implement `_run` and `_arun`, add the name to `EXPECTED_TOOL_NAMES` / `CUSTOM_TOOL_NAMES` (`src/tools.py:33-43`), append it in `build_tools` (`src/tools.py:247-248`), and add a schema/identity test in `tests/test_tools.py` plus a probe step.
+- **Add a scenario:** create `scenarios/<name>.md` with the goal; run `uv run python -m src.cli --scenario scenarios/<name>.md`; record results in a gate report. No code change is needed.
+- **Swap model / thinking mode:** `--model NAME` or `OLLAMA_MODEL`; `--reasoning {default,on,off}` or `AGENT_REASONING`. Unit tests do not depend on a model.
+- **Edit the prompt:** change `SYSTEM_PROMPT` (`src/prompts.py:3-17`); `tests/test_prompts.py` asserts the required contract sentences.
+- **Retire `langchain-community`:** reimplement the 7 upstream tool names inside `src/tools.py`; `build_tools` name check and `EXPECTED_TOOL_NAMES` stay unchanged.
+
+## 24. Verification coverage and detailed-design evidence checklist
+
+**Covered by 41 offline tests:** prompt contract strings (10), middleware behaviour (5), settings/env parsing and immutability (4), CLI helpers/exit codes (5), RESULT parser edge cases (9), tool schemas/names/allowlist (8).
+
+**Not covered by automated tests (gaps):**
+- `run_task` orchestration itself (`consume`, log writers, timeout/cancel path) has no pytest-level test; verified only through CLI runs and gate reports.
+- No pytest integration test drives a real browser or Ollama (`probes/` and scenario runs fill that role).
+- Invalid numeric environment values, browser launch failure, and close failure paths are untested.
+- No code-coverage measurement configured.
+
+**Detailed-design checklist:**
+- [x] Read all `src/` modules at line level (697 lines) and probes (215 lines)
+- [x] Traced every branch of `run_task`, `consume`, `parse_result`, `build_tools`, `after_model`, CLI flow
+- [x] Cross-checked behaviour against run logs (`085403Z`, `085431Z`, `091644Z`, `100537Z`, `100733Z`, `092131Z`, `101308Z`, `095237Z`)
+- [x] Inspected installed dependencies for upstream behaviour (`aget_current_page`, `get_elements` filtering, `ClickTool` timeout handling, `NavigateTool` scheme validation)
+- [x] Separated evidence from inference (invalid-env path marked *inference*)
+- [x] Documented failure taxonomy, concurrency model, extension points, and coverage gaps
