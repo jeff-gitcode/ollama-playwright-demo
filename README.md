@@ -165,7 +165,7 @@ tests/      test_agent.py, test_cli.py, test_config.py, test_prompts.py,
             test_result_parser.py, test_tools.py
 docs/       current-state-spec.md, target-state-spec.md, implementation-plan.md,
             implementation-prompt.md, gate-report-g1-g2.md, gate-report-g3.md,
-            gate-report-g4.md, gate-report-g5.md
+            gate-report-g4.md, gate-report-g5.md, system-architecture.md
 runs/       gitignored per-run logs
 ```
 
