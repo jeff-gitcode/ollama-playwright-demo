@@ -23,6 +23,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--timeout", type=float, help="Overall timeout in seconds (default 600)"
     )
     parser.add_argument("--model", help="Ollama model name (default qwen3:4b)")
+    parser.add_argument("--no-trace", action="store_true", help="Disable the Playwright trace zip")
+    parser.add_argument("--video", action="store_true", help="Record a browser video per run")
     parser.add_argument(
         "--reasoning",
         choices=["default", "on", "off"],
@@ -53,6 +55,10 @@ def make_settings(args: argparse.Namespace) -> Settings:
         overrides["model"] = args.model
     if args.reasoning:
         overrides["reasoning"] = args.reasoning
+    if args.no_trace:
+        overrides["trace"] = False
+    if args.video:
+        overrides["video"] = True
     return dataclasses.replace(settings, **overrides) if overrides else settings
 
 

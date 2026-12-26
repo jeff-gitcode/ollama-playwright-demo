@@ -14,6 +14,8 @@ DEFAULT_TIMEOUT_S = 600.0
 DEFAULT_RUNS_DIR = "runs"
 DEFAULT_RECURSION_LIMIT = 60
 DEFAULT_REASONING = "default"
+DEFAULT_TRACE = True
+DEFAULT_VIDEO = False
 
 
 def _env_bool(name: str, default: bool) -> bool:
@@ -37,6 +39,8 @@ class Settings:
     runs_dir: str = DEFAULT_RUNS_DIR
     recursion_limit: int = DEFAULT_RECURSION_LIMIT
     reasoning: str = DEFAULT_REASONING
+    trace: bool = DEFAULT_TRACE
+    video: bool = DEFAULT_VIDEO
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -52,4 +56,6 @@ class Settings:
             runs_dir=os.environ.get("AGENT_RUNS_DIR", DEFAULT_RUNS_DIR),
             recursion_limit=int(os.environ.get("AGENT_RECURSION_LIMIT", DEFAULT_RECURSION_LIMIT)),
             reasoning=os.environ.get("AGENT_REASONING", DEFAULT_REASONING),
+            trace=_env_bool("AGENT_TRACE", DEFAULT_TRACE),
+            video=_env_bool("AGENT_VIDEO", DEFAULT_VIDEO),
         )

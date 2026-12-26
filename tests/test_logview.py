@@ -110,3 +110,18 @@ def test_legacy_log_without_timestamps() -> None:
     assert p.tool_calls == 2
     assert p.result is None
     assert p.has_timestamps is False
+
+
+def test_trace_and_screenshot_footer_fields() -> None:
+    text = (
+        "[+ 0.0s] # task: Demo\n"
+        "[+ 5.0s] # duration_s: 5.0\n"
+        "[+ 5.0s] # tool_calls: 0\n"
+        "[+ 5.0s] # trace: runs/20261226T000000Z-trace.zip\n"
+        "[+ 5.0s] # screenshot: runs/20261226T000000Z-fail.png\n"
+        "[+ 5.0s] # result: RESULT: FAIL\n"
+    )
+    p = parse_run_log(text)
+    assert p.trace_path == "runs/20261226T000000Z-trace.zip"
+    assert p.screenshot_path == "runs/20261226T000000Z-fail.png"
+    assert p.result == "FAIL"

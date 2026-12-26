@@ -42,6 +42,8 @@ class ParsedLog:
     tool_calls: int | None = None
     error: str | None = None
     result: str | None = None  # "PASS", "FAIL", or None (missing)
+    trace_path: str | None = None
+    screenshot_path: str | None = None
     raw: str = ""
 
     @property
@@ -109,6 +111,10 @@ def _apply_header(parsed: ParsedLog, key: str, value: str) -> None:
             pass
     elif key == "error":
         parsed.error = value
+    elif key == "trace":
+        parsed.trace_path = value
+    elif key == "screenshot":
+        parsed.screenshot_path = value
     elif key == "result":
         upper = value.strip().upper()
         if upper in {"RESULT: PASS", "PASS"}:

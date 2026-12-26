@@ -149,6 +149,30 @@ def render_parsed(parsed: ParsedLog, exit_code: int | None, source_name: str) ->
     else:
         st.info("No tool calls found in this log.")
 
+    if parsed.screenshot_path:
+        shot = Path(parsed.screenshot_path)
+        if not shot.is_absolute():
+            shot = ROOT / shot
+        if shot.exists():
+            st.markdown("#### Failure screenshot")
+            st.image(str(shot), caption=shot.name)
+
+    if parsed.trace_path:
+        st.markdown("#### Playwright trace")
+        st.info(
+            f"Open with: `uv run python -m playwright show-trace {parsed.trace_path}`"
+        )
+        trace_file = Path(parsed.trace_path)
+        if not trace_file.is_absolute():
+            trace_file = ROOT / trace_file
+        if trace_file.exists():
+            st.download_button(
+                "Download Playwright trace (zip)",
+                data=trace_file.read_bytes(),
+                file_name=trace_file.name,
+                mime="application/zip",
+            )
+
     if parsed.final_assistant_text:
         with st.expander("Final assistant message"):
             st.code(parsed.final_assistant_text, language="text")

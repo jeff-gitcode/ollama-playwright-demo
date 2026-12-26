@@ -16,7 +16,7 @@ from langchain.agents.middleware import AgentMiddleware
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_ollama import ChatOllama
 
-from src.browser import BrowserSession, close_browser, open_browser
+from src.browser import BrowserSession, active_page, close_browser, open_browser
 from src.config import Settings
 from src.prompts import SYSTEM_PROMPT
 from src.tools import build_tools
@@ -34,6 +34,8 @@ class RunResult:
     log_path: Path
     error: str | None = None
     tool_calls: int = 0
+    trace_path: Path | None = None
+    screenshot_path: Path | None = None
 
 
 def parse_result(text: str) -> tuple[bool | None, str]:
@@ -116,6 +118,8 @@ async def run_task(task: str, settings: Settings | None = None) -> RunResult:
     runs_dir.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     log_path = runs_dir / f"{stamp}.log"
+    trace_path = log_path.with_name(f"{stamp}-trace.zip") if settings.trace else None
+    video_dir = log_path.with_name(f"{stamp}-video") if settings.video else None
     log_file = log_path.open("w", encoding="utf-8")
     start = time.perf_counter()
 
@@ -159,7 +163,9 @@ async def run_task(task: str, settings: Settings | None = None) -> RunResult:
     log(f"# started_at_utc: {stamp}")
 
     try:
-        session = await open_browser(headless=settings.headless)
+        session = await open_browser(
+            headless=settings.headless, trace_path=trace_path, video_dir=video_dir
+        )
         tools = build_tools(session.browser, allowed_hosts=settings.allowed_hosts)
         agent = build_agent(build_llm(settings), tools)
 
@@ -213,6 +219,17 @@ async def run_task(task: str, settings: Settings | None = None) -> RunResult:
     except Exception as exc:  # noqa: BLE001 - browser or agent setup failure
         error = f"{type(exc).__name__}: {exc}"
     finally:
+        screenshot_path: Path | None = None
+        # Capture a screenshot before closing when the run is failing or has no verdict.
+        preliminary_passed = None if error else parse_result(final_text)[0]
+        if preliminary_passed is not True and session is not None:
+            try:
+                page = await active_page(session)
+                screenshot_path = log_path.with_name(f"{stamp}-fail.png")
+                await page.screenshot(path=str(screenshot_path), full_page=True)
+            except Exception as exc:  # noqa: BLE001
+                print(f"[agent] screenshot failed: {exc}")
+                screenshot_path = None
         try:
             await close_browser(session)
         except Exception as exc:  # noqa: BLE001
@@ -223,6 +240,10 @@ async def run_task(task: str, settings: Settings | None = None) -> RunResult:
         log("")
         log(f"# duration_s: {duration_s:.1f}")
         log(f"# tool_calls: {tool_call_count}")
+        if trace_path is not None and trace_path.exists():
+            log(f"# trace: {trace_path}")
+        if screenshot_path is not None and screenshot_path.exists():
+            log(f"# screenshot: {screenshot_path}")
         if error:
             log(f"# error: {error}")
         log(f"# result: {result_line or 'MISSING'}")
@@ -235,4 +256,6 @@ async def run_task(task: str, settings: Settings | None = None) -> RunResult:
         log_path=log_path,
         error=error,
         tool_calls=tool_call_count,
+        trace_path=trace_path if trace_path is not None and trace_path.exists() else None,
+        screenshot_path=screenshot_path if screenshot_path is not None and screenshot_path.exists() else None,
     )
