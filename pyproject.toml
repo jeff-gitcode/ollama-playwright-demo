@@ -19,6 +19,7 @@ observability = [
 
 [dependency-groups]
 dev = [
+    "allure-pytest>=2.16.2",
     "gradio>=6.34.0",
     "nest-asyncio>=1.6.0",
     "pytest>=9.2.0",
@@ -30,4 +31,8 @@ dev = [
 testpaths = ["tests"]
 pythonpath = ["."]
 asyncio_default_fixture_loop_scope = "function"
-addopts = "-p no:phoenix"
+addopts = "-p no:phoenix -m 'not acceptance'"
+markers = [
+    "acceptance: end-to-end journey scenarios (require Ollama and Chromium)",
+    "slow: long-running tests",
+]

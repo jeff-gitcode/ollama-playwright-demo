@@ -1069,12 +1069,14 @@ Runner configuration: `pyproject.toml:21-24` — `testpaths = ["tests"]`, `pytho
 
 ## 42. Verification gaps and recommendations
 
+> **Status update (Part VII):** offline CI (`.github/workflows/verify.yml`), the acceptance pytest layer (`tests/acceptance/test_scenarios.py`), and the in-repo docs/Mermaid check (`scripts/verify.py`) now exist; visual baselines and coverage measurement remain open.
+
 1. **No CI / pre-commit:** all checks are manual commands; add a CI job running `uv run pytest -q` and the two probes (probe 02 with `--headless`) on push.
 2. **No pytest-level integration test:** `run_task`, `consume`, log writers, timeout/cancel and cleanup paths are verified only by scripted runs; add a mocked-agent test for timeout/cleanup/exit codes.
 3. **No automated scenario evidence check:** a PASS must be justified by observed tool results; today a reviewer reads the log (S3 ungrounded PASS was caught manually, `docs/gate-report-g5.md:21`).
 4. **Probe 02 depends on live saucedemo and hard-coded public demo credentials** (`probes/02_toolkit_probe.py:23-25`); acceptable for a practice site, but pin or serve a local fixture for repeatability.
 5. **No coverage measurement:** add `pytest-cov` if quantitative coverage is wanted.
-6. **No Mermaid/reference check in the repository:** the validation used `@mermaid-js/mermaid-cli` in `/tmp`; a small `scripts/check_docs.py` would make it repeatable.
+6. **No Mermaid/reference check in the repository:** the validation used `@mermaid-js/mermaid-cli` in `/tmp`; a small doc-check script (now `scripts/verify.py`) would make it repeatable.
 7. **No invalid-environment tests:** bad numeric env values are an inferred uncaught-`ValueError` path (§15).
 8. **`runs/` grows unbounded (23 logs today):** add retention if used regularly.
 9. **No license file** and **no benchmark harness** for model choice.
@@ -1266,3 +1268,64 @@ flowchart LR
 - **UI automation smoke tests are manual Playwright sessions**, not committed pytest tests; only `src/logview.py`, `src/allure_export.py`, `src/metrics.py`, and `src/telemetry.py` have unit coverage.
 - **No CI** wiring for the dashboards yet; Allure/Grafana/Phoenix are local evidence surfaces.
 - **Trace overhead:** tracing is on by default; use `--no-trace` for minimal runs.
+
+---
+
+# Part VII — Acceptance Tests, Verification Script and CI (addendum)
+
+- **Date:** 2026-12-26
+- **Scope:** closes the verification gaps listed in Part IV §42: scenario-level pytest integration with Allure, an in-repo one-command verifier, and a GitHub Actions workflow.
+- **Note on counts:** the suite now collects **56 tests** — 53 unit tests (default run) + 3 opt-in acceptance tests (S1–S3), deselected by default.
+
+## 58. Acceptance pytest layer
+
+- File: `tests/acceptance/test_scenarios.py` — parametrized over `scenarios/*.md` excluding `checkout_total.md` (S4, excluded for step budget).
+- Markers: `acceptance` and `slow`, registered in `pyproject.toml`; default `addopts = "-p no:phoenix -m 'not acceptance'"`, so `uv run pytest -q` stays fast (53 passed, 3 deselected) while `uv run pytest -m acceptance` overrides the `-m` expression and selects the 3 scenarios.
+- Each test: `asyncio.run(run_task(goal, settings))` with overrides from `Settings.from_env()` → `headless` defaults to True unless `JOURNEY_ACCEPTANCE_HEADED=1`; `JOURNEY_ACCEPTANCE_MODEL`, `JOURNEY_ACCEPTANCE_TIMEOUT`, `JOURNEY_ACCEPTANCE_RUNS_DIR` override model/timeout/runs dir.
+- Allure annotations: `epic="UI journey"`, `feature=<scenario>`, `story`, severity `CRITICAL`, parameters (`model`, `headless`), steps (`Run journey`, `Attach evidence`, `Verify log consistency`); attachments: `run-summary` (TEXT), `run.log` (TEXT), `playwright-trace.zip` (ZIP), `failure-screenshot.png` (PNG when the run failed).
+- Assertions: all five `verification_checks` pass (RESULT line, no error, tool calls parsed, count matches footer, every tool call has a result) and `result.passed is True`.
+- **Verified:** `uv run pytest -m acceptance -k login_demo -q --alluredir=/tmp/allure-acceptance` → **1 passed, 55 deselected in 223.4 s**; result JSON + 3 text attachments + trace zip + container JSONs written; Allure 3 generated a **4.2 MB** report (exit 0). The run log `runs/20261226T214712Z.log` ends with `RESULT: PASS`, `# duration_s: 216.7`, `# trace: runs/20261226T214712Z-trace.zip`.
+
+## 59. `scripts/verify.py` — one-command verification
+
+| Step | What it runs | Flag to skip |
+|---|---|---|
+| Unit tests | `python -m pytest -q` (53 passed, 3 deselected) | `--skip-unit` |
+| Markdown checks | balanced fences, no CJK characters, every backticked local path exists (excluding gitignored `runs/`) | — (always runs) |
+| Mermaid rendering | renders every fenced `mermaid` block with `--mermaid-cmd` (optionally `--puppeteer-config`) | omit `--mermaid-cmd` to skip |
+| Browser probe | `probes/02_toolkit_probe.py --headless` | `--skip-browser-probe` |
+| Model probe | `probes/01_model_check.py` if Ollama is reachable at `OLLAMA_BASE_URL` (auto-skip otherwise) | `--skip-model-probe` |
+
+- Prints a `=== verify summary ===` table (`[PASS]`/`[FAIL]` per step) and exits non-zero if any executed step failed; `--timeout` caps each subprocess (default 1800 s).
+- **Verified locally:** `uv run python scripts/verify.py --skip-model-probe --mermaid-cmd /tmp/mmdcheck/node_modules/.bin/mmdc --puppeteer-config /tmp/mmdcheck/puppeteer-config.json` → `[PASS] unit-tests 16.8s`, `[PASS] markdown 0 problem(s)`, `rendered 19/19 mermaid block(s)`, `[PASS] browser-probe 16.6s`; total **51.8 s**, exit 0.
+
+## 60. GitHub Actions workflow
+
+`.github/workflows/verify.yml` (validated via YAML parse):
+
+| Job | Trigger | Runner | Steps |
+|---|---|---|---|
+| `offline-verification` | `push`, `pull_request`, `workflow_dispatch` | `ubuntu-latest`, timeout 20 min | checkout → `astral-sh/setup-uv@v5` (Python 3.14, cache) → `uv sync --locked` → `playwright install --with-deps chromium` → `uv run python scripts/verify.py --skip-model-probe` |
+| `acceptance-journeys` | gated by repository variable `ENABLE_ACCEPTANCE == 'true'` | `[self-hosted, linux, x64]` (needs GPU + Ollama with `qwen3:4b`), timeout 60 min | checkout → setup-uv → `uv sync --locked` → `uv run pytest -m acceptance --alluredir=allure-results -q` → upload `allure-results` artifact |
+
+- Hosted runners cannot run `qwen3:4b` in reasonable time, which is why journey acceptance is opt-in on a self-hosted runner; the offline job has no GPU/model dependency.
+- GitHub Pages is **not enabled** for the repository (API returned 404); Allure HTML publishing remains a manual step (`npx --yes allure@3.34.1 generate/open`).
+
+## 61. Effect on the journey and tooling coverage
+
+| Journey | Before | Now |
+|---|---|---|
+| J1 First-time setup | probes + pytest | plus `scripts/verify.py` as one-command health check |
+| J2 Run scenario | CLI/UI manual | **`uv run pytest -m acceptance`** runs S1–S3 headless with assertions |
+| J3 Diagnose | Verify tabs + trace | acceptance failure attaches log/trace/screenshot to Allure automatically |
+| J6 Maintain/extend | pytest + probes manual | `verify.py` (unit + docs + mermaid + probe) + GitHub Actions offline CI |
+| J8 UI run/verify | Streamlit/Gradio manual | unchanged (UI smoke still manual) |
+
+## 62. Remaining gaps (after this addendum)
+
+- **Visual baseline diff** (recommendation #3) not implemented — screenshots are still failure-only evidence.
+- Acceptance S2/S3 were not re-run through the pytest layer during this session (S1 was: 223 s); full `-m acceptance` needs ~15 min on this GPU.
+- No code-coverage measurement; UI smoke tests remain manual Playwright sessions; no pytest test drives the browser UI itself.
+- The acceptance CI job requires a self-hosted GPU runner and the `ENABLE_ACCEPTANCE` repository variable.
+- Mermaid rendering in `verify.py` needs an `mmdc` binary and Puppeteer config supplied by the caller; CI currently runs without the Mermaid step.
+- GitHub Pages / static Allure hosting not enabled; Allure CLI still comes from npx (`allure@3.34.1`).

@@ -1,0 +1,47 @@
+name: verify
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  offline-verification:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.14"
+          enable-cache: true
+      - name: Sync dependencies
+        run: uv sync --locked
+      - name: Install Chromium for Playwright
+        run: uv run python -m playwright install --with-deps chromium
+      - name: Verify offline layers (unit + docs + browser probe)
+        run: uv run python scripts/verify.py --skip-model-probe
+
+  acceptance-journeys:
+    # Opt-in: set repository variable ENABLE_ACCEPTANCE=true and register a
+    # self-hosted runner with a GPU + Ollama (qwen3:4b).
+    if: vars.ENABLE_ACCEPTANCE == 'true'
+    runs-on: [self-hosted, linux, x64]
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.14"
+      - name: Sync dependencies
+        run: uv sync --locked
+      - name: Run acceptance journeys with Allure output
+        run: uv run pytest -m acceptance --alluredir=allure-results -q
+      - name: Upload Allure results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: allure-results
+          path: allure-results

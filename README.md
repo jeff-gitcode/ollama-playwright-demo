@@ -162,6 +162,43 @@ PHOENIX_COLLECTOR_ENDPOINT=http://127.0.0.1:6006/v1/traces \
 
 See `docs/system-architecture.md` §34.1–34.5 for when to use each evidence surface — live UI (Streamlit, Gradio), Verify tabs, Playwright traces/screenshots, Allure 3, Grafana, and Phoenix — plus a per-journey audit checklist.
 
+## Acceptance tests (journey scenarios via pytest)
+
+```bash
+uv run pytest -m acceptance --alluredir=allure-results
+uv run pytest -m acceptance -k login_demo -q        # single scenario
+```
+
+- `tests/acceptance/test_scenarios.py` runs S1–S3 end-to-end through `run_task`
+  (headless by default; needs Ollama with `qwen3:4b` and Chromium). S4 is excluded.
+- Marked `acceptance` + `slow`; excluded from the default `uv run pytest -q`
+  (`addopts = "-p no:phoenix -m 'not acceptance'"`).
+- Env overrides: `JOURNEY_ACCEPTANCE_HEADED=1`, `JOURNEY_ACCEPTANCE_MODEL`,
+  `JOURNEY_ACCEPTANCE_TIMEOUT`, `JOURNEY_ACCEPTANCE_RUNS_DIR`.
+- Each test asserts `RESULT: PASS` plus the five log consistency checks and attaches
+  `run.log`, `playwright-trace.zip`, and the failure screenshot (if any) to Allure;
+  generate the report with the Allure 3 commands above.
+- Measured on this machine: S1 acceptance test ≈ 3.5–4 min (223 s).
+
+## One-command verification and CI
+
+```bash
+uv run python scripts/verify.py
+uv run python scripts/verify.py --skip-model-probe \
+  --mermaid-cmd /path/to/mmdc --puppeteer-config /path/to/puppeteer.json
+```
+
+- Steps: unit tests (`pytest`, acceptance excluded), Markdown checks (balanced code
+  fences, no CJK characters, local backticked references exist), optional Mermaid
+  rendering, browser probe (`probes/02_toolkit_probe.py --headless`), and model probe
+  (`probes/01_model_check.py`) when Ollama is reachable. Flags: `--skip-unit`,
+  `--skip-browser-probe`, `--skip-model-probe`.
+- GitHub Actions: `.github/workflows/verify.yml` runs the offline job on push/PR
+  (unit + docs + browser probe on Ubuntu). A second `acceptance-journeys` job is gated by
+  repository variable `ENABLE_ACCEPTANCE=true` and a self-hosted GPU runner (hosted
+  runners cannot run `qwen3:4b` in reasonable time); it runs `pytest -m acceptance` and
+  uploads `allure-results`.
+
 ## Configuration
 
 Environment variables (read by `Settings.from_env()`):
@@ -263,13 +300,15 @@ those in deterministic scripted tests.
 src/        agent.py, browser.py, cli.py, config.py, logview.py, prompts.py, tools.py,
             allure_export.py, metrics.py, telemetry.py
 ui/         app.py (Streamlit journey UI), gradio_app.py (Gradio dashboard)
-scripts/    export_allure.py, metrics_exporter.py
+scripts/    export_allure.py, metrics_exporter.py, verify.py
+.github/    workflows/verify.yml (offline CI + opt-in acceptance job)
 deploy/     grafana/ (docker-compose.yml, prometheus.yml, provisioning/, dashboards/)
 probes/     01_model_check.py, 02_toolkit_probe.py
 scenarios/  login_demo.md, sort_order.md, cart_count.md, checkout_total.md
 tests/      test_agent.py, test_cli.py, test_config.py, test_prompts.py,
             test_allure_export.py, test_logview.py, test_metrics_exporter.py,
-            test_result_parser.py, test_telemetry.py, test_tools.py
+            test_result_parser.py, test_telemetry.py, test_tools.py,
+            acceptance/test_scenarios.py (opt-in S1–S3 journeys)
 docs/       current-state-spec.md, target-state-spec.md, implementation-plan.md,
             implementation-prompt.md, gate-report-g1-g2.md, gate-report-g3.md,
             gate-report-g4.md, gate-report-g5.md, system-architecture.md
