@@ -8,11 +8,14 @@ login and sort scenarios.
 
 from __future__ import annotations
 
-from typing import Optional, Type
+from typing import List, Optional, Type
 
 from langchain_community.agent_toolkits import PlayWrightBrowserToolkit
 from langchain_community.tools.playwright.base import BaseBrowserTool
 from langchain_community.tools.playwright.click import ClickTool
+from langchain_community.tools.playwright.get_elements import (
+    GetElementsTool as UpstreamGetElementsTool,
+)
 from langchain_community.tools.playwright.utils import aget_current_page, get_current_page
 from langchain_core.callbacks import (
     AsyncCallbackManagerForToolRun,
@@ -39,6 +42,8 @@ DEFAULT_ACTION_TIMEOUT_MS = 5_000
 # - playwright_timeout=1,000 ms is too tight for saucedemo's form submission;
 # - visible_only=True appends '>> visible=1', which matches nothing in Playwright 1.66.1.
 CLICK_TIMEOUT_MS = 5_000
+# Upstream get_elements defaults to ['innerText'], which is empty for form controls.
+DEFAULT_ELEMENT_ATTRIBUTES = ("innerText", "id", "name", "type", "value")
 
 
 class FillToolInput(BaseModel):
@@ -89,6 +94,32 @@ class FillTool(BaseBrowserTool):
             return f"Unable to fill '{selector}'"
         # Never echo the entered text: it may be a credential.
         return f"Filled '{selector}'"
+
+
+class GetElementsToolInput(BaseModel):
+    """Input for GetElementsTool with useful defaults for form controls."""
+
+    selector: str = Field(
+        ...,
+        description="CSS selector, such as '*', 'div', 'p', 'a', #id, .classname",
+    )
+    attributes: List[str] = Field(
+        default_factory=lambda: list(DEFAULT_ELEMENT_ATTRIBUTES),
+        description=(
+            "Attributes to retrieve for each element. Use 'innerText' for visible text. "
+            "Defaults to innerText, id, name, type, value."
+        ),
+    )
+
+
+class GetElementsTool(UpstreamGetElementsTool):
+    """get_elements with innerText/id/name/type/value defaults."""
+
+    description: str = (
+        "Retrieve elements in the current web page matching the given CSS selector. "
+        "Returns JSON objects with innerText, id, name, type and value by default."
+    )
+    args_schema: Type[BaseModel] = GetElementsToolInput
 
 
 class SelectOptionToolInput(BaseModel):
@@ -143,16 +174,20 @@ class SelectOptionTool(BaseBrowserTool):
 def build_tools(async_browser: AsyncBrowser) -> list[BaseTool]:
     """Return the 9-tool layer: 7 upstream toolkit tools + 2 custom tools."""
     toolkit = PlayWrightBrowserToolkit.from_browser(async_browser=async_browser)
-    tools: list[BaseTool] = [
-        ClickTool(
-            async_browser=async_browser,
-            visible_only=False,
-            playwright_timeout=CLICK_TIMEOUT_MS,
-        )
-        if tool.name == "click_element"
-        else tool
-        for tool in toolkit.get_tools()
-    ]
+    tools: list[BaseTool] = []
+    for tool in toolkit.get_tools():
+        if tool.name == "click_element":
+            tools.append(
+                ClickTool(
+                    async_browser=async_browser,
+                    visible_only=False,
+                    playwright_timeout=CLICK_TIMEOUT_MS,
+                )
+            )
+        elif tool.name == "get_elements":
+            tools.append(GetElementsTool(async_browser=async_browser))
+        else:
+            tools.append(tool)
     tools.append(FillTool(async_browser=async_browser))
     tools.append(SelectOptionTool(async_browser=async_browser))
 

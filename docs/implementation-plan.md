@@ -274,6 +274,10 @@ Open assumptions A1–A5 are validated at Gates G-1/G-3/G-4 as listed there.
 | §4 Phase 3 "first real run" | Adds gate G-3 and a `recursion_limit` loop bound | Article §06 pitfall 1 (loop risk on 4B) |
 | D-2 · Phase 2 browser creation via `create_async_playwright_browser` | `src/browser.py` uses `async_playwright().start()` + `chromium.launch()` and keeps the Playwright handle for `stop()` (delta D-2) | Helper is synchronous (`run_until_complete`) — unusable inside the async agent loop, and it exposes no handle to stop the driver |
 | D-3 · Phase 2 assumes upstream `click_element` defaults work | `build_tools` constructs `ClickTool(visible_only=False, playwright_timeout=5_000)` (delta D-3) | `>> visible=1` matches 0 elements in Playwright 1.66.1; the 1,000 ms timeout fails on login submit |
+| D-8 · Upstream `get_elements` defaults to `["innerText"]` | `GetElementsTool` subclass defaults to `innerText,id,name,type,value` | Run 1 log: `get_elements {"selector": "input"}` → `[]`; form controls have no innerText |
+| D-9 · One tool call per assistant turn assumed | `SingleToolCallMiddleware` trims an AI message to its first tool call; prompt requires exactly one tool per turn | Run 2 log: qwen3 batched 5 tool calls in one message; LangGraph ran them in parallel and fill/click raced page load → FAIL |
+| D-10 · D5 fallback: disable thinking if tool calls stall | Thinking stays at default; `reasoning=False` rejected | Toy check: `reasoning=False` gave 4 duplicate tool calls + leaked thinking (28.8 s) vs one clean call with thinking (16.4 s) |
+| D-11 · No per-step timing in run logs | Log lines prefixed with `[+SS.Ss]` elapsed time; assistant text prefixed `[assistant]` | Run 1 could not attribute 600 s across 9 tool calls |
 | Everything else (§1, §2, §3, §4 Phases 0–6 core, §6–§8) | Kept, restated with traceable IDs | Probe evidence matches |
 
 ## 10. Traceability matrix

@@ -12,6 +12,7 @@ DEFAULT_NUM_CTX = 8192
 DEFAULT_HEADLESS = False
 DEFAULT_TIMEOUT_S = 600.0
 DEFAULT_RUNS_DIR = "runs"
+DEFAULT_RECURSION_LIMIT = 25
 
 
 def _env_bool(name: str, default: bool) -> bool:
@@ -33,6 +34,7 @@ class Settings:
     timeout_s: float = DEFAULT_TIMEOUT_S
     allowed_hosts: tuple[str, ...] = ()
     runs_dir: str = DEFAULT_RUNS_DIR
+    recursion_limit: int = DEFAULT_RECURSION_LIMIT
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -46,4 +48,5 @@ class Settings:
             timeout_s=float(os.environ.get("AGENT_TIMEOUT_S", DEFAULT_TIMEOUT_S)),
             allowed_hosts=tuple(h.strip() for h in hosts_raw.split(",") if h.strip()),
             runs_dir=os.environ.get("AGENT_RUNS_DIR", DEFAULT_RUNS_DIR),
+            recursion_limit=int(os.environ.get("AGENT_RECURSION_LIMIT", DEFAULT_RECURSION_LIMIT)),
         )

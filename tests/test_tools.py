@@ -1,9 +1,12 @@
 """Unit tests for the custom browser tools (no browser required)."""
 
 from src.tools import (
+    DEFAULT_ELEMENT_ATTRIBUTES,
     EXPECTED_TOOL_NAMES,
     FillTool,
     FillToolInput,
+    GetElementsTool,
+    GetElementsToolInput,
     SelectOptionTool,
     SelectOptionToolInput,
 )
@@ -38,3 +41,12 @@ def test_select_option_input_schema() -> None:
     assert set(fields) == {"selector", "value"}
     assert fields["selector"].is_required()
     assert fields["value"].is_required()
+
+
+def test_get_elements_enhanced_defaults() -> None:
+    assert set(DEFAULT_ELEMENT_ATTRIBUTES) == {"innerText", "id", "name", "type", "value"}
+    assert GetElementsTool.model_fields["name"].default == "get_elements"
+    parsed = GetElementsToolInput(selector="input")
+    assert parsed.attributes == list(DEFAULT_ELEMENT_ATTRIBUTES)
+    explicit = GetElementsToolInput(selector="input", attributes=["name"])
+    assert explicit.attributes == ["name"]
