@@ -158,6 +158,10 @@ PHOENIX_COLLECTOR_ENDPOINT=http://127.0.0.1:6006/v1/traces \
   this `/mnt/d` mount. Phoenix ships a `pytest11` plugin that hangs pytest startup
   here, so `pyproject.toml` sets `addopts = "-p no:phoenix"`.
 
+## Tracking and auditing a journey
+
+See `docs/system-architecture.md` §34.1–34.5 for when to use each evidence surface — live UI (Streamlit, Gradio), Verify tabs, Playwright traces/screenshots, Allure 3, Grafana, and Phoenix — plus a per-journey audit checklist.
+
 ## Configuration
 
 Environment variables (read by `Settings.from_env()`):
