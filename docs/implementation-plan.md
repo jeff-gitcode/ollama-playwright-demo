@@ -278,6 +278,9 @@ Open assumptions A1–A5 are validated at Gates G-1/G-3/G-4 as listed there.
 | D-9 · One tool call per assistant turn assumed | `SingleToolCallMiddleware` trims an AI message to its first tool call; prompt requires exactly one tool per turn | Run 2 log: qwen3 batched 5 tool calls in one message; LangGraph ran them in parallel and fill/click raced page load → FAIL |
 | D-10 · D5 fallback: disable thinking if tool calls stall | Thinking stays at default; `reasoning=False` rejected | Toy check: `reasoning=False` gave 4 duplicate tool calls + leaked thinking (28.8 s) vs one clean call with thinking (16.4 s) |
 | D-11 · No per-step timing in run logs | Log lines prefixed with `[+SS.Ss]` elapsed time; assistant text prefixed `[assistant]` | Run 1 could not attribute 600 s across 9 tool calls |
+| D-12 · P4-3 optional navigation allowlist | Implemented `is_host_allowed` + `NavigateTool` subclass; `build_tools(async_browser, allowed_hosts=())`; wired from `Settings.allowed_hosts`; default empty keeps demo behaviour | Toolkit security note (arbitrary hosts allowed); FR-12 |
+| D-13 · S1 goal "log in using the demo account shown on the page" | Scenario says "read the demo account printed on the page, then log in using exactly that account"; prompt requires `extract_text` before typing credentials and forbids typing from memory | Headed run `083800Z`: model typed `standard` from memory, login stayed on the login page, `RESULT: FAIL` |
+| D-14 · Final answer "RESULT … with the basis" | Prompt now asks for one short justification sentence, then a line exactly `RESULT: PASS` or `RESULT: FAIL`; parser unchanged | Run `083235Z` answered with bare `RESULT: PASS` |
 | Everything else (§1, §2, §3, §4 Phases 0–6 core, §6–§8) | Kept, restated with traceable IDs | Probe evidence matches |
 
 ## 10. Traceability matrix

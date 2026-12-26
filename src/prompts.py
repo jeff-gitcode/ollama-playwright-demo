@@ -9,5 +9,6 @@ Selector rules:
 - Never assume an element's HTML tag. Build selectors from observed ids, names, or text (use '#login-button', not 'button#login-button').
 - To inspect form controls, call get_elements with a selector such as 'input' and attributes ['id','name','type','value','innerText'].
 - If click_element reports it cannot click an element, do not retry the same selector: inspect candidate elements first, then choose a selector that matches the observed markup.
+- Before typing any username or password, call extract_text to read the demo credentials exactly as printed on the page, and copy them character for character. Never type a credential from memory.
 Call exactly one tool per turn and wait for its result before choosing the next tool. Never batch multiple tool calls in one message, and do not repeat an action that already succeeded.
-Finally, you must output one line: RESULT: PASS or RESULT: FAIL, with the basis for your judgment."""
+Finally, write one short sentence giving the basis for your judgment, then output a line exactly: RESULT: PASS or RESULT: FAIL."""

@@ -155,7 +155,7 @@ All files are **new** (current repo has only `PLAN.md` and `docs/`). See `docs/i
 
 | ID | File | Goal text | Relation verified | Tools needed | Expected steps |
 |---|---|---|---|---|---|
-| S1 | `scenarios/login_demo.md` | Open https://www.saucedemo.com/, confirm the login-related elements are present, then log in using the demo account shown on the page. | post-login page shows `Products` list | navigate, extract_text, get_elements, fill, click, extract_text | ~5–6 |
+| S1 | `scenarios/login_demo.md` | Open https://www.saucedemo.com/, confirm the login-related elements are present, read the demo account printed on the page, then log in using exactly that account. | post-login page shows `Products` list | navigate, extract_text, get_elements, fill, click, extract_text | ~5–6 |
 | S2 | `scenarios/sort_order.md` | After logging in, switch the sort order to Name (A to Z), read the list of product names, and confirm whether they are in alphabetical ascending order. | list is sorted ascending (names) | S1 tools + select_option, get_elements | ~5–6 |
 | S3 | `scenarios/cart_count.md` | After logging in, add any two products to the cart, go to the cart, and confirm that the item count and prices in the cart match the two added products. | cart has 2 items; prices equal the two added | S1 tools | ~6–7 |
 | S4 | `scenarios/checkout_total.md` (stretch) | After logging in, add two products and proceed to the second checkout step; confirm that Item total equals the sum of the two product prices. | `Item total == sum(item prices)` (verified `$39.98`) | S1 tools + fill_element ×3 | ~9–10 (may exceed 4B budget) |
@@ -174,8 +174,9 @@ Selector rules:
 - Never assume an element's HTML tag. Build selectors from observed ids, names, or text (use '#login-button', not 'button#login-button').
 - To inspect form controls, call get_elements with a selector such as 'input' and attributes ['id','name','type','value','innerText'].
 - If click_element reports it cannot click an element, do not retry the same selector: inspect candidate elements first, then choose a selector that matches the observed markup.
+- Before typing any username or password, call extract_text to read the demo credentials exactly as printed on the page, and copy them character for character. Never type a credential from memory.
 Call exactly one tool per turn and wait for its result before choosing the next tool. Never batch multiple tool calls in one message, and do not repeat an action that already succeeded.
-Finally, you must output one line: RESULT: PASS or RESULT: FAIL, with the basis for your judgment.
+Finally, write one short sentence giving the basis for your judgment, then output a line exactly: RESULT: PASS or RESULT: FAIL.
 ```
 
 `src/prompts.py` holds this text; a unit test asserts the two article-mandated sentences and the `RESULT:` line requirement are present.

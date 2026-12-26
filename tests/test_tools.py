@@ -7,6 +7,8 @@ from src.tools import (
     FillToolInput,
     GetElementsTool,
     GetElementsToolInput,
+    NavigateTool,
+    is_host_allowed,
     SelectOptionTool,
     SelectOptionToolInput,
 )
@@ -50,3 +52,17 @@ def test_get_elements_enhanced_defaults() -> None:
     assert parsed.attributes == list(DEFAULT_ELEMENT_ATTRIBUTES)
     explicit = GetElementsToolInput(selector="input", attributes=["name"])
     assert explicit.attributes == ["name"]
+
+
+def test_host_allowlist_helper() -> None:
+    assert is_host_allowed("https://www.saucedemo.com/", ()) is True
+    assert is_host_allowed("https://www.saucedemo.com/", ("saucedemo.com",)) is True
+    assert is_host_allowed("https://saucedemo.com/x", ("saucedemo.com",)) is True
+    assert is_host_allowed("https://evil.com/", ("saucedemo.com",)) is False
+    assert is_host_allowed("not a url", ("saucedemo.com",)) is False
+    assert is_host_allowed("https://ok.test/", ("other.test", "ok.test")) is True
+
+
+def test_navigate_tool_identity() -> None:
+    assert NavigateTool.model_fields["name"].default == "navigate_browser"
+    assert NavigateTool.model_fields["allowed_hosts"].default == ()

@@ -1,1 +1,1 @@
-Open https://www.saucedemo.com/, confirm the login-related elements are present, then log in using the demo account shown on the page.
+Open https://www.saucedemo.com/, confirm the login-related elements are present, read the demo account printed on the page, then log in using exactly that account.

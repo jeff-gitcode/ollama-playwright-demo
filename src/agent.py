@@ -155,7 +155,7 @@ async def run_task(task: str, settings: Settings | None = None) -> RunResult:
 
     try:
         session = await open_browser(headless=settings.headless)
-        tools = build_tools(session.browser)
+        tools = build_tools(session.browser, allowed_hosts=settings.allowed_hosts)
         agent = build_agent(build_llm(settings), tools)
 
         async def consume() -> None:

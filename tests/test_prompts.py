@@ -14,7 +14,8 @@ def test_explain_steps_sentence() -> None:
 def test_fixed_result_line_contract() -> None:
     assert "RESULT: PASS" in SYSTEM_PROMPT
     assert "RESULT: FAIL" in SYSTEM_PROMPT
-    assert "one line" in SYSTEM_PROMPT
+    assert "one short sentence" in SYSTEM_PROMPT
+    assert "a line exactly: RESULT:" in SYSTEM_PROMPT
 
 
 def test_read_credentials_from_page() -> None:
@@ -35,3 +36,8 @@ def test_selector_hygiene_guidance() -> None:
 def test_single_tool_call_rule() -> None:
     assert "exactly one tool per turn" in SYSTEM_PROMPT
     assert "Never batch multiple tool calls" in SYSTEM_PROMPT
+
+
+def test_credentials_must_be_read_from_page() -> None:
+    assert "call extract_text to read the demo credentials" in SYSTEM_PROMPT
+    assert "Never type a credential from memory" in SYSTEM_PROMPT
