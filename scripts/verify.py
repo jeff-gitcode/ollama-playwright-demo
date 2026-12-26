@@ -36,7 +36,7 @@ MERMAID_RE = re.compile(r"^```mermaid\n(.*?)\n```", re.M | re.S)
 
 def markdown_files() -> list[Path]:
     files = [ROOT / "README.md", ROOT / "PLAN.md"]
-    files += sorted((ROOT / "docs").glob("*.md"))
+    files += sorted((ROOT / "docs").rglob("*.md"))
     return [path for path in files if path.exists()]
 
 

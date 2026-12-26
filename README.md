@@ -199,6 +199,32 @@ uv run python scripts/verify.py --skip-model-probe \
   runners cannot run `qwen3:4b` in reasonable time); it runs `pytest -m acceptance` and
   uploads `allure-results`.
 
+## Scripted E2E journeys (pytest-playwright)
+
+Deterministic Playwright tests for the application journeys (UJ-001 login, UJ-002 sort
+order, UJ-003 cart count) live under `tests/e2e/`. They use `pytest-playwright`,
+accessible/visible locators, and read the demo credentials from the login page (no
+credentials in code).
+
+```bash
+uv run pytest -m "e2e and smoke" -q     # critical happy paths (PR pipeline)
+uv run pytest -m e2e -q                 # full scripted regression
+uv run pytest -m e2e --alluredir=allure-results -q
+```
+
+- Layout: `tests/e2e/conftest.py` (base URL + login/inventory fixtures),
+  `tests/e2e/pages/` (LoginPage, InventoryPage, CartPage), `tests/e2e/journeys/`
+  (`test_uj_001_login.py`, `test_uj_002_sort_order.py`, `test_uj_003_cart_count.py`).
+- Markers: `e2e`, `smoke`, `regression`; the default `uv run pytest -q` runs unit tests
+  only (`addopts = "-p no:phoenix -m 'not acceptance and not e2e'"`).
+- Failure evidence: `--tracing=retain-on-failure --screenshot=only-on-failure`,
+  artefacts under `runs/e2e/` (gitignored).
+- Planning artefacts: `docs/user-journey-e2e-plan.md`,
+  `docs/requirements/journey-requirements.md`, `docs/user-journeys/UJ-*.md`,
+  `docs/acceptance-criteria/UJ-*.md`, `docs/test-matrix/traceability.md`.
+- CI: the `e2e-scripted` job in `.github/workflows/verify.yml` runs smoke on PR/push and
+  the full suite on master; Allure results are uploaded as an artifact.
+
 ## Configuration
 
 Environment variables (read by `Settings.from_env()`):
@@ -308,10 +334,13 @@ scenarios/  login_demo.md, sort_order.md, cart_count.md, checkout_total.md
 tests/      test_agent.py, test_cli.py, test_config.py, test_prompts.py,
             test_allure_export.py, test_logview.py, test_metrics_exporter.py,
             test_result_parser.py, test_telemetry.py, test_tools.py,
-            acceptance/test_scenarios.py (opt-in S1–S3 journeys)
+            acceptance/test_scenarios.py (opt-in S1–S3 journeys),
+            e2e/ (conftest.py, pages/, journeys/ — deterministic UJ-001…003)
 docs/       current-state-spec.md, target-state-spec.md, implementation-plan.md,
             implementation-prompt.md, gate-report-g1-g2.md, gate-report-g3.md,
-            gate-report-g4.md, gate-report-g5.md, system-architecture.md
+            gate-report-g4.md, gate-report-g5.md, system-architecture.md,
+            user-journey-plan.md, user-journey-e2e-plan.md, requirements/,
+            user-journeys/, acceptance-criteria/, test-matrix/
 runs/       gitignored per-run logs
 ```
 

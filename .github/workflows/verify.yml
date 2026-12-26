@@ -23,6 +23,34 @@ jobs:
       - name: Verify offline layers (unit + docs + browser probe)
         run: uv run python scripts/verify.py --skip-model-probe
 
+  e2e-scripted:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.14"
+          enable-cache: true
+      - name: Sync dependencies
+        run: uv sync --locked
+      - name: Install Chromium for Playwright
+        run: uv run python -m playwright install --with-deps chromium
+      - name: Run scripted E2E journeys (smoke on PR, full on master push)
+        run: |
+          if [ "${{ github.event_name }}" = "push" ] && [ "${{ github.ref }}" = "refs/heads/master" ]; then
+            uv run pytest -m e2e -q --alluredir=allure-results
+          else
+            uv run pytest -m "e2e and smoke" -q --alluredir=allure-results
+          fi
+      - name: Upload scripted E2E Allure results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-allure-results
+          path: allure-results
+
   acceptance-journeys:
     # Opt-in: set repository variable ENABLE_ACCEPTANCE=true and register a
     # self-hosted runner with a GPU + Ollama (qwen3:4b).

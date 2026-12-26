@@ -1329,3 +1329,63 @@ flowchart LR
 - The acceptance CI job requires a self-hosted GPU runner and the `ENABLE_ACCEPTANCE` repository variable.
 - Mermaid rendering in `verify.py` needs an `mmdc` binary and Puppeteer config supplied by the caller; CI currently runs without the Mermaid step.
 - GitHub Pages / static Allure hosting not enabled; Allure CLI still comes from npx (`allure@3.34.1`).
+
+---
+
+# Part VIII — Scripted E2E Journey Layer (addendum)
+
+- **Date:** 2026-12-26
+- **Scope:** implements P0–P2 of `docs/user-journey-e2e-plan.md` — deterministic Playwright E2E tests for the application journeys UJ-001…UJ-003, built on `jeff-playwright-e2e-skill` + `jeff-feature-implementation-skill`.
+- **Test counts now:** 63 collected = 53 unit (default run) + 7 scripted E2E (`e2e`) + 3 LLM acceptance (`acceptance`). Default `uv run pytest -q` → **53 passed, 10 deselected**.
+
+## 63. Components added
+
+| Path | Purpose |
+|---|---|
+| `docs/user-journey-e2e-plan.md` | Combined plan: two journey kinds, gap analysis vs `docs/user-journey-plan.md`, decisions, phases P0–P5, DoD |
+| `docs/requirements/journey-requirements.md` | REQ-001…REQ-003 statements |
+| `docs/user-journeys/UJ-001-login.md`, `UJ-002-sort-order.md`, `UJ-003-cart-count.md` | Actor, preconditions, step→expected tables, test mapping |
+| `docs/acceptance-criteria/UJ-*.md` | Given/When/Then ACs (smoke + regression) |
+| `docs/test-matrix/traceability.md` | REQ ↔ journey ↔ AC ↔ test ↔ evidence matrix + CI pipeline levels |
+| `tests/e2e/conftest.py` | `base_url` (`https://www.saucedemo.com`), `login_page` and `inventory_page` fixtures |
+| `tests/e2e/pages/login_page.py` | `LoginPage`: visible/accessible locators, reads demo credentials from page text (no hardcoded credentials), `locked_out_user`, `submit`, `expect_error` |
+| `tests/e2e/pages/inventory_page.py` | `InventoryPage`: 6 products, `sort_by`, sorted-name/price polling, `add_first_products`, `open_cart` |
+| `tests/e2e/pages/cart_page.py` | `CartPage`: title, item count, names, prices, `remove_first` |
+| `tests/e2e/journeys/test_uj_001_login.py` | 3 tests (1 smoke, 2 regression) |
+| `tests/e2e/journeys/test_uj_002_sort_order.py` | 2 tests (1 smoke, 1 regression covering all four sort orders) |
+| `tests/e2e/journeys/test_uj_003_cart_count.py` | 2 tests (1 smoke, 1 regression for removal) |
+
+`pyproject.toml`: `pythonpath = [".", "tests/e2e"]`, `base_url = "https://www.saucedemo.com"`, markers `e2e`/`smoke`/`regression`, and `addopts = "-p no:phoenix -m 'not acceptance and not e2e' --tracing=retain-on-failure --screenshot=only-on-failure --output=runs/e2e"`.
+
+## 64. Running the scripted layer
+
+| Command | Tests | Observed |
+|---|---|---|
+| `uv run pytest -q` | 53 unit (default) | 53 passed, 10 deselected, 5.83 s |
+| `uv run pytest -m "e2e and smoke" -q` | 3 critical happy paths | **3 passed, 60 deselected, 8.63 s** |
+| `uv run pytest -m e2e -q` | all 7 scripted journeys | **7 passed, 56 deselected, 12.56 s** |
+| `uv run pytest -m e2e --alluredir=allure-results -q` | scripted + Allure results | same tests, Allure JSON written |
+
+Design rules applied (`jeff-playwright-e2e-skill`): one journey per test, role/placeholder/`data-test` locators, `expect` auto-retrying assertions, no fixed sleeps (bounded state polling for sorted lists), fresh browser context per test, credentials read from page text.
+
+## 65. Evidence and traceability
+
+- `--tracing=retain-on-failure --screenshot=only-on-failure --output=runs/e2e` (gitignored) captures trace/screenshot only for failures; passing runs stay clean (observed: no artefacts after the green runs).
+- Allure results via `--alluredir=allure-results`; CI uploads the artifact `e2e-allure-results`.
+- `docs/test-matrix/traceability.md` links REQ-001…003 → UJ docs → AC docs → `tests/e2e/journeys/*` → LLM scenario → evidence.
+- The LLM-agent layer (`tests/acceptance/test_scenarios.py`, S1–S3) stays exploratory and opt-in; scripted tests own the deterministic gate.
+
+## 66. CI pipeline levels (`.github/workflows/verify.yml`)
+
+| Job | Trigger | Content |
+|---|---|---|
+| `offline-verification` | push / PR / manual | unit tests + Markdown checks + browser probe (`scripts/verify.py --skip-model-probe`) |
+| `e2e-scripted` (new) | push / PR / manual | hosted Ubuntu: Playwright Chromium install → `pytest -m "e2e and smoke"` on PR/push, `pytest -m e2e` on `refs/heads/master` push → upload `allure-results` artifact |
+| `acceptance-journeys` | gated `ENABLE_ACCEPTANCE=true` | self-hosted GPU runner + Ollama; `pytest -m acceptance` |
+
+Pre-release cross-browser (`--browser chromium --browser firefox --browser webkit`) is documented in the traceability matrix but not yet enabled in CI.
+
+## 67. Verification evidence and remaining gaps
+
+- Observed this cycle: default unit run 53 passed / 10 deselected; scripted smoke 3 passed; scripted full 7 passed; 0 orphan Chromium processes; `scripts/verify.py` Markdown/Mermaid checks updated to include nested `docs/**/*.md`.
+- Remaining: cross-browser matrix not enabled; S4 checkout journey still excluded; visual baseline diff and coverage measurement open; LLM acceptance still needs the self-hosted GPU runner; GitHub Pages for Allure HTML not enabled.
