@@ -1,7 +1,6 @@
 # Plan: Local "Self-Viewing" UI Test Agent (Ollama + Playwright)
 
-Reference article: **"Ollama + Playwright: Running a Local Test Agent That Sees the Page for Itself"** (English rendering of the Chinese original at the link below)
-https://mp.weixin.qq.com/s/3rc5elaflAe1sWuLx2Gl4g
+Reference article: **"Ollama + Playwright: Running a Local Test Agent That Sees the Page for Itself"** (English rendering of the Chinese original)
 
 Goal: turn "how to click" into "what to verify" — an LLM agent that observes the page
 with 7 Playwright tools, decides the next action, and emits a fixed `RESULT: PASS|FAIL`.

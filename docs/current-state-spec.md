@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-26
 - **Status:** Baseline, pre-implementation (reverse-engineered from the repo, referenced article, and live environment probes)
-- **Inputs:** `PLAN.md` (163 lines, repo root) · article <https://mp.weixin.qq.com/s/3rc5elaflAe1sWuLx2Gl4g> (extract `/tmp/wx.txt`, 18,033 chars) · environment probes run 2026-12-26 (below)
+- **Inputs:** `PLAN.md` (163 lines, repo root) · referenced article (extract `/tmp/wx.txt`, 18,033 chars) · environment probes run 2026-12-26 (below)
 
 ## 1. Scope and evidence availability
 
