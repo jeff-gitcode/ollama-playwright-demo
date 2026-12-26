@@ -272,8 +272,8 @@ Open assumptions A1–A5 are validated at Gates G-1/G-3/G-4 as listed there.
 | §4 Phase 5: `cart_total` subtotal on cart page | Replaced by `cart_count` (S3); subtotal relation moved to stretch `checkout_total` (S4) | Live probe: cart page has no subtotal label; checkout step two shows `Item total: $39.98` |
 | §5 prompt contract | Adds "re-observe after every action" and "tool results may lag SPA render" | Observed render-after-navigation race |
 | §4 Phase 3 "first real run" | Adds gate G-3 and a `recursion_limit` loop bound | Article §06 pitfall 1 (loop risk on 4B) |
-| Phase 2 browser creation via `create_async_playwright_browser` | `src/browser.py` uses `async_playwright().start()` + `chromium.launch()` and keeps the Playwright handle for `stop()` (delta D-2) | Helper is synchronous (`run_until_complete`) — unusable inside the async agent loop, and it exposes no handle to stop the driver |
-| Phase 2 assumes upstream `click_element` defaults work | `build_tools` constructs `ClickTool(visible_only=False, playwright_timeout=5_000)` (delta D-3) | `>> visible=1` matches 0 elements in Playwright 1.66.1; the 1,000 ms timeout fails on login submit |
+| D-2 · Phase 2 browser creation via `create_async_playwright_browser` | `src/browser.py` uses `async_playwright().start()` + `chromium.launch()` and keeps the Playwright handle for `stop()` (delta D-2) | Helper is synchronous (`run_until_complete`) — unusable inside the async agent loop, and it exposes no handle to stop the driver |
+| D-3 · Phase 2 assumes upstream `click_element` defaults work | `build_tools` constructs `ClickTool(visible_only=False, playwright_timeout=5_000)` (delta D-3) | `>> visible=1` matches 0 elements in Playwright 1.66.1; the 1,000 ms timeout fails on login submit |
 | Everything else (§1, §2, §3, §4 Phases 0–6 core, §6–§8) | Kept, restated with traceable IDs | Probe evidence matches |
 
 ## 10. Traceability matrix
