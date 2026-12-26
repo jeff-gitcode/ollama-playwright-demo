@@ -104,7 +104,7 @@ sequenceDiagram
     participant AG as create_agent + middleware
     participant LLM as ChatOllama (Ollama)
     participant CH as Chromium
-    participant LOG as runs/&lt;UTC&gt;.log
+    participant LOG as runs/UTC-timestamp.log
 
     User->>CLI: --scenario FILE | task text + flags
     CLI->>CFG: read OLLAMA_* / AGENT_* env
