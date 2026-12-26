@@ -156,9 +156,9 @@ All files are **new** (current repo has only `PLAN.md` and `docs/`). See `docs/i
 | ID | File | Goal text | Relation verified | Tools needed | Expected steps |
 |---|---|---|---|---|---|
 | S1 | `scenarios/login_demo.md` | Open https://www.saucedemo.com/, confirm the login-related elements are present, read the demo account printed on the page, then log in using exactly that account. | post-login page shows `Products` list | navigate, extract_text, get_elements, fill, click, extract_text | ~5–6 |
-| S2 | `scenarios/sort_order.md` | After logging in, switch the sort order to Name (A to Z), read the list of product names, and confirm whether they are in alphabetical ascending order. | list is sorted ascending (names) | S1 tools + select_option, get_elements | ~5–6 |
-| S3 | `scenarios/cart_count.md` | After logging in, add any two products to the cart, go to the cart, and confirm that the item count and prices in the cart match the two added products. | cart has 2 items; prices equal the two added | S1 tools | ~6–7 |
-| S4 | `scenarios/checkout_total.md` (stretch) | After logging in, add two products and proceed to the second checkout step; confirm that Item total equals the sum of the two product prices. | `Item total == sum(item prices)` (verified `$39.98`) | S1 tools + fill_element ×3 | ~9–10 (may exceed 4B budget) |
+| S2 | `scenarios/sort_order.md` | Open https://www.saucedemo.com/, log in using the demo account printed on the page, then switch the product sort order to Name (A to Z). Read the product names from the page and confirm they are in alphabetical ascending order. Report RESULT: PASS or RESULT: FAIL. | list is sorted ascending (names) | S1 tools + select_option, get_elements | ~5–6 |
+| S3 | `scenarios/cart_count.md` | Open https://www.saucedemo.com/, log in using the demo account printed on the page, then add the first two products to the cart. Open the cart page by clicking the shopping-cart link in the page header (the link has data-test "shopping-cart-link"), read the items and their prices on the cart page, and confirm that the cart contains exactly two items whose prices match the two products you added. Report RESULT: PASS or RESULT: FAIL. | cart has 2 items; prices equal the two added | S1 tools | ~6–7 |
+| S4 | `scenarios/checkout_total.md` (stretch) | Open https://www.saucedemo.com/, log in using the demo account printed on the page, add any two products to the cart, and continue through checkout to the order summary step using test values Test / User / 10001 for the customer information form. Confirm that the 'Item total' shown equals the sum of the prices of the two items in the cart. Report RESULT: PASS or RESULT: FAIL. | `Item total == sum(item prices)` (verified `$39.98`) | S1 tools + fill_element ×3 | ~9–10 (may exceed 4B budget) |
 
 Evidence for scenario feasibility is in `docs/current-state-spec.md` §5. S3 replaces the original `cart_total` in `PLAN.md` because the cart page has no subtotal label; the arithmetic relation only exists on checkout step two (S4).
 
@@ -172,9 +172,12 @@ Use fill_element to type into text inputs and select_option to choose a value in
 Do not guess page content; accounts and passwords may only be read from the page or use test accounts.
 Selector rules:
 - Never assume an element's HTML tag. Build selectors from observed ids, names, or text (use '#login-button', not 'button#login-button').
-- To inspect form controls, call get_elements with a selector such as 'input' and attributes ['id','name','type','value','innerText'].
+- To inspect elements, call get_elements with selectors such as 'input', 'option', or 'button, a' and attributes ['id','name','type','value','innerText','data-test'].
 - If click_element reports it cannot click an element, do not retry the same selector: inspect candidate elements first, then choose a selector that matches the observed markup.
 - Before typing any username or password, call extract_text to read the demo credentials exactly as printed on the page, and copy them character for character. Never type a credential from memory.
+- For a <select> dropdown, call get_elements with selector 'option' and attributes ['value','innerText'] to read the exact option values before calling select_option. Never guess an option value.
+- When the task asks you to open another page (for example the cart), inspect links with get_elements(selector='a', attributes=['innerText','data-test','href']), click the link that leads there, and confirm the new URL or page content.
+- Judge RESULT only from values you actually observed for the required check on the required page. Never infer success from a count badge, a previous page, or memory.
 Call exactly one tool per turn and wait for its result before choosing the next tool. Never batch multiple tool calls in one message, and do not repeat an action that already succeeded.
 Finally, write one short sentence giving the basis for your judgment, then output a line exactly: RESULT: PASS or RESULT: FAIL.
 ```
