@@ -690,7 +690,7 @@ flowchart TD
 | 5 | `uv run python probes/02_toolkit_probe.py` | `probes/02_toolkit_probe.py:44-111` (opens Chromium, 9 tools, login, sort, close) | `PROBE RESULT: PASS`, 0 orphan processes |
 | 6 | `uv run pytest -q` | `tests/` (47 tests) | `47 passed` |
 | 7 | Optional environment checks | `README.md:32-37` (WSLg `DISPLAY=:0`, Chromium v1260, Ollama at `:11434`) | Prerequisites met |
-| 8 | Optional UI launch | `uv run streamlit run ui/app.py` (README Web UI section); Streamlit 1.69.0 dev dependency | UI serves at localhost:8501; `/_stcore/health` → ok |
+| 8 | Optional UI launch | `uv run streamlit run ui/app.py` (localhost:8501) or `uv run python ui/gradio_app.py` (localhost:7860); Streamlit 1.69.0 / Gradio 6.34.0 dev dependencies | UI serves HTTP 200; Streamlit `/_stcore/health` → ok |
 
 **Failure branches and recovery:**
 
@@ -703,7 +703,7 @@ flowchart TD
 
 Command: `uv run python -m src.cli --scenario scenarios/login_demo.md` (`README.md:50`), optionally `--headless`, `--timeout`, `--model`, `--reasoning` (`README.md:82-83`).
 
-**UI path (optional):** `uv run streamlit run ui/app.py` → **Run journey** tab. The form selects the scenario, model, headless, timeout, and reasoning mode, then runs the same CLI command as a subprocess and streams its output into the page. On completion the **Latest run** panel shows the verdict, the five verification checks, the step table, and the raw log (Part V §46). UI smoke evidence is in Part V §47.
+**UI path (optional):** `uv run streamlit run ui/app.py` → **Run journey** tab. The form selects the scenario, model, headless, timeout, and reasoning mode, then runs the same CLI command as a subprocess and streams its output into the page. On completion the **Latest run** panel shows the verdict, the five verification checks, the step table, and the raw log (Part V §46). A second dashboard with the same capabilities is `ui/gradio_app.py` (Gradio, `:7860`, Part VI §51). The run also writes `runs/<ts>-trace.zip` and, on failure, `runs/<ts>-fail.png`. UI smoke evidence is in Part V §47.
 
 | # | User-visible step | System behaviour (evidence) |
 |---|---|---|
@@ -852,6 +852,7 @@ The Part III journeys produce evidence at different moments. Use this guide to p
 | Watch the browser act live | Headed Chromium via WSLg (default) | omit `--headless` (`src/browser.py`) | Visual confirmation of every browser action |
 | Did the run pass and is the log consistent? | **Verify a run** tabs (Streamlit / Gradio) or `src/logview.py::verification_checks` | pick `runs/*.log`; `uv run pytest -q tests/test_logview.py` | RESULT line present, no run error, tool-call count matches footer, every step has a result |
 | What exactly did the page show at each step? | **Playwright trace** + failure screenshot | `runs/<ts>-trace.zip`, `runs/<ts>-fail.png`; `uv run python -m playwright show-trace runs/<ts>-trace.zip`; rendered in Streamlit | DOM snapshots, screenshots, action timeline, network; pixel proof of failures |
+| Need a moving record of the browser session | **Browser video** (`--video` / `AGENT_VIDEO=true`) | `runs/<ts>-video/` (`src/browser.py`) | Recorded replay per page |
 | Shareable per-run report with attachments | **Allure 3** | `uv run python scripts/export_allure.py --runs-dir runs --out allure-results --clean`; `npx --yes allure@3.34.1 generate allure-results -o allure-report --clean`; `npx --yes allure@3.34.1 open allure-report` | One result per run, tool-call steps, attachments (log, trace, screenshot), labels and history (`historyId` = goal) |
 | Trends and audit across many runs | **Grafana** dashboard *UI Journey Evidence* (Prometheus) | `uv run python scripts/metrics_exporter.py --host 0.0.0.0 --port 8100`; `docker compose -f deploy/grafana/docker-compose.yml up -d`; `http://localhost:3300` | pass/fail/missing counts, latest duration and tool calls per scenario, tool usage totals |
 | Why did the model choose that action? | **Arize Phoenix** (optional extra) | `uv sync --extra observability`; `PHOENIX_WORKING_DIR=/tmp/phoenix-data uv run --extra observability phoenix serve` → `:6006`; set `PHOENIX_COLLECTOR_ENDPOINT=http://127.0.0.1:6006/v1/traces`; run the CLI | LLM and tool spans, prompts, timings |
@@ -873,6 +874,8 @@ flowchart TD
     Q3 -->|"Why did the model choose this action?"| V5["Arize Phoenix traces on port 6006 (optional extra)"]
 ```
 
+**Default flow:** run via the CLI or Streamlit/Gradio → check the exit code and the Verify-tab checks → on failure open the screenshot and trace → use Allure for shareable reports, Grafana for trends, and Phoenix for model-behaviour questions.
+
 ## 34.2 When to use each surface per journey
 
 | Journey | Track while running | Audit after the run | Notes |
@@ -883,6 +886,7 @@ flowchart TD
 | J4 Author or tune a scenario | Run journey tab after editing the goal | Verify tab; compare durations in Grafana; Allure history for repeated goals (`historyId` = goal) | — |
 | J5 Choose model or speed | Live `[+SS.Ss]` timings in the log | Grafana `journey_last_duration_seconds` / `journey_last_tool_calls`; Phoenix span timings | Switch via `--model` and `--reasoning` |
 | J6 Maintain or extend | `pytest` + probes | Full S1–S3 regression → traces + Verify tabs → Grafana refresh → optional Allure regeneration | — |
+| J7 Scripted baseline / CI (not implemented) | — | No automation wired yet; planned: headless runs + logs/traces as CI artifacts (`README.md` G-6) | Proposed only |
 | J8 UI run and verify | Streamlit (primary), Gradio (second dashboard) | Both verify the same `runs/*.log` through `src/logview.py` | — |
 
 ## 34.3 Evidence retention and what is (not) in git
