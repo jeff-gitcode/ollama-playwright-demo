@@ -15,3 +15,6 @@ trace.zip
 .DS_Store
 .idea/
 .vscode/
+
+# Local agent-skill links (machine-specific)
+.agents/
