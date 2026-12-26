@@ -21,3 +21,7 @@ trace.zip
 
 # Streamlit local config
 .streamlit/
+
+# Allure report artefacts
+allure-results/
+allure-report/

@@ -1078,3 +1078,110 @@ flowchart LR
 - Verify tab lists logs present on disk when the page reruns; externally created logs appear after a page refresh/rerun.
 - UI smoke test was performed manually with Playwright in this session; it is not a pytest test committed to the repo.
 - Allure 3 was evaluated but not adopted; the UI uses Streamlit from the Python dev dependency group (`pyproject.toml`).
+
+---
+
+# Part VI — Evidence Dashboards, Reports and LLM Observability (addendum)
+
+- **Date:** 2026-12-26
+- **Scope:** additional evidence surfaces added after Part V: Playwright trace/screenshots, Gradio dashboard, Allure 3 export, Grafana/Prometheus metrics, and optional Arize Phoenix tracing.
+- **Note on counts:** Part IV lists 47 tests; the suite now has **53 tests** (3 new test files) and `src/` has 10 modules (`+allure_export.py`, `+metrics.py`, `+telemetry.py`).
+
+## 49. Added components
+
+| Component | Lines | Responsibility | Key symbols / config |
+|---|---|---|---|
+| `src/browser.py` (extended) | — | One instrumented browser context: tracing, video, `active_page` helper | `open_browser(headless, trace_path, video_dir)`, `BrowserSession.context`, `active_page`, `close_browser` saves trace |
+| `src/agent.py` (extended) | — | Writes trace/screenshot footers, captures failure screenshot, calls `setup_observability()` | `RunResult.trace_path`, `RunResult.screenshot_path`, `# trace:` / `# screenshot:` log lines |
+| `ui/gradio_app.py` | 233 | Second UI dashboard (Gradio 6.34.0): Run journey streaming + Verify a run | `run_journey` generator, `verify_log`, `build_demo`; `:7860` |
+| `src/allure_export.py` + `scripts/export_allure.py` | 166 + 40 | Convert `runs/*.log` into Allure 3 results with steps + attachments | `build_result`, `export_run_logs` |
+| `src/metrics.py` + `scripts/metrics_exporter.py` | 118 + 64 | Prometheus text metrics from run logs over HTTP | `render_metrics`, `MetricsHandler`; `:8100` |
+| `deploy/grafana/` | 27 + 277 | Prometheus + Grafana compose stack, provisioning, dashboard JSON (8 panels) | `docker-compose.yml`, `prometheus.yml`, `dashboards/journeys.json`; Grafana `:3300`, Prometheus `:9190` |
+| `src/telemetry.py` | 59 | Optional OpenTelemetry/Phoenix tracing for LangChain | `setup_observability()`; env `PHOENIX_COLLECTOR_ENDPOINT`, `PHOENIX_PROJECT_NAME` |
+| `tests/test_allure_export.py`, `test_metrics_exporter.py`, `test_telemetry.py` | 68 + 48 + 8 | Unit tests for the three new modules | 6 new tests (total 53) |
+
+```mermaid
+flowchart LR
+    RT["src/agent.py::run_task"] --> LOG["runs/UTC.log"]
+    RT --> TRACE["runs/UTC-trace.zip"]
+    RT --> SHOT["runs/UTC-fail.png"]
+    RT -->|"OTel spans, optional"| PHX["Arize Phoenix :6006"]
+    LOG --> LV["src/logview.py"]
+    TRACE --> LV
+    SHOT --> LV
+    LV --> ST["Streamlit ui/app.py :8501"]
+    LV --> GR["Gradio ui/gradio_app.py :7860"]
+    LOG --> AE["src/allure_export.py -> allure-results"]
+    AE --> AL["Allure 3 report"]
+    LV --> ME["src/metrics.py -> scripts/metrics_exporter.py :8100"]
+    ME --> PR["Prometheus :9190"]
+    PR --> GF["Grafana :3300 dashboard UI Journey Evidence"]
+```
+
+## 50. Playwright trace, failure screenshot, video
+
+- `open_browser(headless, trace_path, video_dir)` creates one context and starts `context.tracing.start(screenshots=True, snapshots=True)` when `trace_path` is set (`src/browser.py`), and optionally `record_video_dir`.
+- `run_task` derives `runs/<stamp>-trace.zip` and `runs/<stamp>-video/` from settings (`AGENT_TRACE` default true, `AGENT_VIDEO` default false; CLI `--no-trace`, `--video`).
+- In `finally`, if the preliminary verdict is not PASS (FAIL, timeout, missing verdict, error), `active_page(session).screenshot(...)` saves `runs/<stamp>-fail.png` before closing. `close_browser` stops tracing into the zip, closes the context, browser, and driver.
+- Footer log lines `# trace: runs/…-trace.zip` and `# screenshot: runs/…-fail.png` are parsed by `src/logview.py` (`ParsedLog.trace_path`, `screenshot_path`).
+- Streamlit renders the failure screenshot and offers a trace download/hint; Gradio shows trace/screenshot paths in its status markdown.
+- **Verified:** a `--headless --timeout 2` run (`runs/20261226T115507Z.log`) produced `runs/20261226T115507Z-trace.zip` (2,142 B), `runs/20261226T115507Z-fail.png` (4,254 B), footer lines parsed, exit 2, 0 orphan processes. A standalone browser smoke produced a 123 KB trace and 24 KB screenshot.
+
+## 51. Gradio dashboard (second UI)
+
+- `ui/gradio_app.py` — Gradio 6.34.0 `Blocks`: **Run journey** (scenario dropdown, model, headless, timeout, reasoning → `run_journey` generator streams CLI output, parsing partial logs for live step rows) and **Verify a run** (log dropdown → `verify_log` renders status markdown, step table, raw log). Both reuse `src/logview.py` and run the same `src/cli.py` subprocess.
+- **Verified:** server `http://127.0.0.1:7860` returned HTTP 200 after 18 s; Playwright smoke: title visible, both tabs present, **Verify** produced “Verification checks”, **Run journey** with headless + timeout 10 s showed “Exit code 2”, `timeout after 10s`, `MISSING`, and checks; port released, 0 orphans.
+
+## 52. Allure 3 report
+
+- `scripts/export_allure.py` calls `src/allure_export.py::export_run_logs`: one Allure result JSON per `runs/*.log` (uuid, stable `historyId` from the goal, `status` passed/failed/broken, start/stop from `# started_at_utc` + `# duration_s`), one step per tool call (name + args, duration, status), labels (`suite=user-journey`, `story=<scenario or custom>`, `result`), parameters (`tool_calls`, `duration_s`), and attachments: the run log, trace zip, and failure screenshot when present (resolved relative to the runs directory's parent).
+- **Verified:** exported **26 runs / 30 attachments** to `/tmp/allure-results-journeys`; Allure CLI 3.34.1 generated a **3.4 MB** report (44 files) with exit 0. `allure-results/` and `allure-report/` are gitignored. Allure 3 is the npm package `allure@3.34.1` (Node ≥20; no Java — the installed `allure-commandline` wrapper needs Java and is unused).
+
+## 53. Grafana + Prometheus metrics
+
+- `src/metrics.py::render_metrics` aggregates `runs/*.log` (scenario matched by comparing the task text with `scenarios/*.md`, else `custom`) into:
+  `journey_runs_total{result=pass|fail|missing}`, `journey_scenario_runs_total{scenario,result}`, `journey_last_duration_seconds{scenario}`, `journey_last_tool_calls{scenario}`, `journey_last_run_timestamp_seconds{scenario}`, `journey_tool_calls_total{tool}`.
+- `scripts/metrics_exporter.py` serves `/metrics` and `/health` (default `0.0.0.0:8100` because 8000 is occupied). `deploy/grafana/docker-compose.yml` runs Prometheus (host `:9190`) and Grafana (`:3300`, anonymous admin) with provisioning for the datasource and dashboard **UI Journey Evidence** (8 panels: total runs, PASS, non-pass, tracked scenarios, last duration, last tool calls, runs by scenario/result, tool usage).
+- **Verified:** exporter `/health` → `ok`; metrics include `journey_runs_total{result="pass"} 13`, `fail 3`, `missing 10`; Prometheus target `journey-exporter` is **up** (`host.docker.internal:8100`); Prometheus query returns the same series; Grafana `/api/health` database ok (v13.4.1); `/api/search` returns `UI Journey Evidence` (`journey-evidence`, 8 panels); a Grafana→Prometheus datasource-proxied query returns per-scenario durations (`cart_count 11.2`, `custom 601.9`, `login_demo 3.5`, `sort_order 89.6`).
+- Stack is currently running: Grafana <http://localhost:3300>, Prometheus <http://localhost:9190>, exporter `:8100`. Stop with `docker compose -f deploy/grafana/docker-compose.yml down` and kill the exporter PID (`/tmp/metrics_exporter.pid`).
+
+## 54. LLM observability — Arize Phoenix (optional)
+
+- `src/telemetry.py::setup_observability()` returns False unless `PHOENIX_COLLECTOR_ENDPOINT` is set; when set, it registers `phoenix.otel.register(project_name=…, endpoint=…, auto_instrument=False)` and instruments LangChain via `openinference.instrumentation.langchain.LangChainInstrumentor`. Any failure prints a message and never aborts the journey.
+- Declared as an optional extra in `pyproject.toml` (`[project.optional-dependencies] observability = [arize-phoenix>=23.3.0, openinference-instrumentation-langchain>=0.1.94]`); installed with `uv sync --extra observability`. `run_task` logs `# observability: phoenix` when active.
+- **Verified:** Phoenix 23.3.0 started with `uv run --no-sync phoenix serve` (env `PHOENIX_HOST=127.0.0.1`, `PHOENIX_PORT=6006`; note `serve` accepts no host/port flags) and returned HTTP 200 after 108 s; `setup_observability()` returned True with `PHOENIX_COLLECTOR_ENDPOINT=http://127.0.0.1:6006/v1/traces`; a `ChatOllama` call completed and the Phoenix server logged `POST /v1/traces HTTP/1.1 200` (span export succeeded).
+- **Pitfall fixed:** Phoenix installs a `pytest11` plugin (`phoenix.client.pytest._plugin`) that hangs pytest startup in this environment; `pyproject.toml` pytest config now has `addopts = "-p no:phoenix"`, restoring the 53-test suite.
+- Phoenix is currently running at <http://localhost:6006> (working dir `/tmp/phoenix-data`).
+
+## 55. Journey and evidence mapping (extends Parts III–IV)
+
+| Journey | New evidence surface | How to use |
+|---|---|---|
+| J2 Run a scenario | Playwright trace zip, failure screenshot, Gradio Run journey tab | `show-trace runs/<ts>-trace.zip`; `ui/gradio_app.py` Run tab streams the same CLI |
+| J3 Verify a run | Streamlit/Gradio verify panels, Allure results, Grafana dashboard | Streamlit image + trace download; Gradio Verify tab; `export_allure.py` → Allure 3; Grafana `UI Journey Evidence` |
+| J5 Choose model/speed | Metrics `journey_last_duration_seconds{scenario}`, `journey_last_tool_calls{scenario}`; Phoenix spans show LLM timing | Grafana panels; Phoenix trace UI `:6006` |
+| J6 Maintain/extend | 53 unit tests (incl. Allure/metrics/telemetry); trace/screenshot assertions via parser tests | `uv run pytest -q`; Grafana/Phoenix after changes |
+| J8 UI run/verify | Streamlit (primary), Gradio (second dashboard) | Both reuse `src/logview.py` and `src/cli.py` |
+
+## 56. Verification summary (current tree)
+
+| Check | Result |
+|---|---|
+| `uv run pytest -q` | **53 passed**, 1 warning, 5.98 s |
+| Trace/screenshot smoke (`--timeout 2 --headless`) | exit 2, trace zip + fail.png written, 0 orphans |
+| Gradio dashboard smoke (Playwright) | title + tabs + Verify checks + timeout run exit 2; port freed; 0 orphans |
+| Allure export + generate | 26 runs, 30 attachments, 3.4 MB report, exit 0 |
+| Prometheus scrape / query | target `up`; `journey_runs_total{result="pass"} 13` etc. |
+| Grafana | `/api/health` ok; dashboard `journey-evidence` (8 panels); proxied query returns data |
+| Phoenix | HTTP 200 on `:6006`; `setup_observability()` True; `POST /v1/traces` → 200 |
+| Mermaid docs | all fenced blocks across README + docs render to SVG via Mermaid CLI 12.2.0 |
+| Orphans / secrets | 0 orphan Chromium/driver; no credentials in `src/`/`scenarios/`/`tests/` |
+
+## 57. Limits, ports and gaps
+
+- **Ports:** 3000/9090/8000 were already used by existing containers, so this stack uses Grafana `3300`, Prometheus `9190`, exporter `8100`; exporter must bind `0.0.0.0` for container scraping.
+- **Runtime dependencies outside the repo:** Docker (Grafana stack), Node/npx (`allure@3.34.1`), the optional Python extra (Phoenix), and the locally cached Chromium.
+- **Slow startup on `/mnt/d`:** Phoenix import/startup ≈100 s; gradio/streamlit first load ≈15–20 s.
+- **UI automation smoke tests are manual Playwright sessions**, not committed pytest tests; only `src/logview.py`, `src/allure_export.py`, `src/metrics.py`, and `src/telemetry.py` have unit coverage.
+- **No CI** wiring for the dashboards yet; Allure/Grafana/Phoenix are local evidence surfaces.
+- **Trace overhead:** tracing is on by default; use `--no-trace` for minimal runs.

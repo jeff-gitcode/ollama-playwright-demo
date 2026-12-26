@@ -85,6 +85,79 @@ The UI needs the same prerequisites as the CLI (Ollama with `qwen3:4b`, Chromium
 mode needs a display such as WSLg). Log parsing lives in `src/logview.py` and is
 unit-tested by `tests/test_logview.py`.
 
+## Gradio dashboard (second UI)
+
+```bash
+uv run python ui/gradio_app.py     # http://127.0.0.1:7860
+```
+
+- **Run journey** — scenario, model, headless, timeout, reasoning; the CLI runs as a
+  subprocess and streams its output live; the result panel shows exit code, verdict,
+  the five verification checks, a step table, and the raw log.
+- **Verify a run** — choose any `runs/*.log` and get the same verdict, checks, step
+  table, and raw log.
+- Shares `src/logview.py` and the `src/cli.py` subprocess path with the Streamlit app.
+
+## Evidence: Playwright trace, screenshot, video
+
+- Every run records a Playwright trace by default: `runs/<ts>-trace.zip` (screenshots +
+  DOM snapshots). Disable with `--no-trace` or `AGENT_TRACE=false`.
+- On FAIL, timeout, or missing RESULT a full-page screenshot is saved as
+  `runs/<ts>-fail.png`.
+- Optional video: `--video` or `AGENT_VIDEO=true` writes `runs/<ts>-video/`.
+- Log footers include `# trace: …` and `# screenshot: …`; the Streamlit UI renders the
+  screenshot and offers the trace zip for download, and both UIs list the trace path.
+- Open a trace: `uv run python -m playwright show-trace runs/<ts>-trace.zip`.
+
+## Allure 3 report
+
+```bash
+uv run python scripts/export_allure.py --runs-dir runs --out allure-results --clean
+npx --yes allure@3.34.1 generate allure-results -o allure-report --clean
+npx --yes allure@3.34.1 open allure-report
+```
+
+- Each `runs/*.log` becomes one Allure test result: tool calls as steps, labels
+  (`suite=user-journey`, `story=<scenario>`, `result=PASS|FAIL`), and attachments
+  (`run.log`, `playwright-trace.zip`, `failure-screenshot.png` when present).
+- Uses Allure 3 (`allure@3.34.1`, Node-based, no Java). Generated `allure-results/` and
+  `allure-report/` are gitignored.
+
+## Grafana dashboard (Prometheus metrics)
+
+```bash
+uv run python scripts/metrics_exporter.py --host 0.0.0.0 --port 8100
+docker compose -f deploy/grafana/docker-compose.yml up -d
+# Grafana http://localhost:3300 (anonymous admin) · Prometheus http://localhost:9190
+docker compose -f deploy/grafana/docker-compose.yml down
+```
+
+- The exporter parses `runs/*.log` into Prometheus metrics: `journey_runs_total{result}`,
+  `journey_scenario_runs_total{scenario,result}`, `journey_last_duration_seconds`,
+  `journey_last_tool_calls`, `journey_last_run_timestamp_seconds`,
+  `journey_tool_calls_total{tool}`.
+- Grafana auto-provisions datasource + dashboard **UI Journey Evidence** (8 panels).
+- Ports 3300/9190/8100 are used because 3000/9090/8000 are already occupied on this
+  host; the exporter binds `0.0.0.0` so Prometheus (in Docker) can scrape
+  `host.docker.internal:8100`.
+
+## LLM observability (Arize Phoenix, optional)
+
+```bash
+uv sync --extra observability
+PHOENIX_WORKING_DIR=/tmp/phoenix-data uv run --extra observability phoenix serve  # :6006
+PHOENIX_COLLECTOR_ENDPOINT=http://127.0.0.1:6006/v1/traces \
+  uv run --extra observability python -m src.cli --scenario scenarios/login_demo.md
+```
+
+- When `PHOENIX_COLLECTOR_ENDPOINT` is set, `src/telemetry.py` registers an
+  OpenTelemetry tracer and instruments LangChain with OpenInference; LLM and tool
+  calls appear as traces in Phoenix (`PHOENIX_PROJECT_NAME` defaults to
+  `ollama-playwright-demo`). Without the variable the agent behaves exactly as before.
+- The extra is not installed by default and is heavy; Phoenix startup takes ~100 s on
+  this `/mnt/d` mount. Phoenix ships a `pytest11` plugin that hangs pytest startup
+  here, so `pyproject.toml` sets `addopts = "-p no:phoenix"`.
+
 ## Configuration
 
 Environment variables (read by `Settings.from_env()`):
@@ -99,11 +172,13 @@ Environment variables (read by `Settings.from_env()`):
 | `AGENT_TIMEOUT_S` | `600` | Overall run timeout (seconds) |
 | `AGENT_RECURSION_LIMIT` | `60` | Graph step limit (loop bound) |
 | `AGENT_REASONING` | `default` | Model thinking mode: `default` / `on` / `off` |
+| `AGENT_TRACE` | `true` | Save a Playwright trace zip per run (`runs/<ts>-trace.zip`) |
+| `AGENT_VIDEO` | `false` | Record a browser video per run (`runs/<ts>-video/`) |
 | `AGENT_ALLOWED_HOSTS` | empty | Comma-separated navigation allowlist (empty = any host) |
 | `AGENT_RUNS_DIR` | `runs` | Log output directory |
 
 CLI flags: `--scenario FILE` or a positional task string, `--headless`, `--timeout SECONDS`,
-`--model NAME`, `--reasoning {default,on,off}`.
+`--model NAME`, `--reasoning {default,on,off}`, `--no-trace`, `--video`.
 
 ## How it works
 
@@ -181,12 +256,16 @@ those in deterministic scripted tests.
 ## Repository layout
 
 ```text
-src/        agent.py, browser.py, cli.py, config.py, logview.py, prompts.py, tools.py
-ui/         app.py (Streamlit journey UI)
+src/        agent.py, browser.py, cli.py, config.py, logview.py, prompts.py, tools.py,
+            allure_export.py, metrics.py, telemetry.py
+ui/         app.py (Streamlit journey UI), gradio_app.py (Gradio dashboard)
+scripts/    export_allure.py, metrics_exporter.py
+deploy/     grafana/ (docker-compose.yml, prometheus.yml, provisioning/, dashboards/)
 probes/     01_model_check.py, 02_toolkit_probe.py
 scenarios/  login_demo.md, sort_order.md, cart_count.md, checkout_total.md
 tests/      test_agent.py, test_cli.py, test_config.py, test_prompts.py,
-            test_logview.py, test_result_parser.py, test_tools.py
+            test_allure_export.py, test_logview.py, test_metrics_exporter.py,
+            test_result_parser.py, test_telemetry.py, test_tools.py
 docs/       current-state-spec.md, target-state-spec.md, implementation-plan.md,
             implementation-prompt.md, gate-report-g1-g2.md, gate-report-g3.md,
             gate-report-g4.md, gate-report-g5.md, system-architecture.md

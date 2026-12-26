@@ -19,6 +19,7 @@ from langchain_ollama import ChatOllama
 from src.browser import BrowserSession, active_page, close_browser, open_browser
 from src.config import Settings
 from src.prompts import SYSTEM_PROMPT
+from src.telemetry import setup_observability
 from src.tools import build_tools
 
 RESULT_RE = re.compile(r"^[ \t>*`_\-]*RESULT:[ \t]*(PASS|FAIL)[ \t\r*`_.!]*$", re.MULTILINE | re.IGNORECASE)
@@ -114,6 +115,7 @@ def build_agent(llm: ChatOllama, tools: list):
 async def run_task(task: str, settings: Settings | None = None) -> RunResult:
     """Run one natural-language UI task and return its parsed RESULT."""
     settings = settings or Settings.from_env()
+    observability = setup_observability()
     runs_dir = Path(settings.runs_dir)
     runs_dir.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
@@ -161,6 +163,8 @@ async def run_task(task: str, settings: Settings | None = None) -> RunResult:
         f"recursion_limit: {settings.recursion_limit}"
     )
     log(f"# started_at_utc: {stamp}")
+    if observability:
+        log("# observability: phoenix")
 
     try:
         session = await open_browser(
