@@ -825,3 +825,183 @@ flowchart TD
 - [x] Used a Mermaid flowchart for the journey map and the model-choice journey (both validated with Mermaid CLI)
 - [x] Identified pain points and opportunities directly from observed evidence
 - [x] Preserved existing document sections (architecture §1–§13, detailed design §14–§24) and appended only
+
+---
+
+# Part IV — Test and Verification Tooling Inventory (journey coverage)
+
+- **Date:** 2026-12-26 (revision HEAD `9b23b21`; current tree re-verified this session)
+- **Method:** `jeff-explore-code-skill` — inventory of every test/verification component in the repository, mapped to the user journeys in Part III (J1–J7)
+- **Current-tree re-check:** `uv run pytest -q` → **41 passed** (7.71 s, 1 `langchain-community` deprecation warning); `probes/01_model_check.py` → `RESULT: chat=PASS tool_call=PASS` (44.7 s); `probes/02_toolkit_probe.py --headless` → `PROBE RESULT: PASS`; orphan browser/driver processes → **0**.
+
+## 35. Verification stack at a glance
+
+```mermaid
+flowchart TB
+    subgraph L1["L1 Offline unit tests - pytest (41)"]
+        T1["test_prompts.py - 10"]
+        T2["test_result_parser.py - 9"]
+        T3["test_tools.py - 8"]
+        T4["test_agent.py - 5"]
+        T5["test_cli.py - 5"]
+        T6["test_config.py - 4"]
+    end
+    subgraph L2["L2 Component probes"]
+        P1["probes/01_model_check.py<br/>chat + toy tool call"]
+        P2["probes/02_toolkit_probe.py<br/>9 tools + saucedemo, no LLM"]
+    end
+    subgraph L3["L3 Scenario acceptance"]
+        S1["S1 scenarios/login_demo.md"]
+        S2["S2 scenarios/sort_order.md"]
+        S3["S3 scenarios/cart_count.md"]
+        S4["S4 scenarios/checkout_total.md<br/>excluded, documented only"]
+    end
+    subgraph L4["L4 Evidence and gates"]
+        LOG["runs/*.log - 23 local logs, gitignored"]
+        GATE["docs/gate-report-g1-g2.md to gate-report-g5.md"]
+        ARCH["docs/system-architecture.md<br/>architecture, detailed design, journeys"]
+    end
+    L1 --> L2
+    L2 --> L3
+    L3 --> LOG
+    LOG --> GATE
+    GATE --> ARCH
+```
+
+| Layer | Tooling | Runs against | Speed | Automated by pytest? |
+|---|---|---|---|---|
+| L1 Unit | pytest 9.2.0, pytest-asyncio 1.5.0 (`pyproject.toml:14-24`) | Pure Python, no model/browser | ~8 s (41 tests) | Yes |
+| L2 Probe | standalone Python scripts (`probes/`) | Ollama model / real Chromium + saucedemo | 10–45 s | No (manual command) |
+| L3 Scenario acceptance | CLI + qwen3:4b + Chromium | Live saucedemo.com | 143–477 s per scenario | No (manual run + gate report) |
+| L4 Evidence | `runs/*.log`, gate reports, this document | Run artefacts and docs | — | No (reviewed manually) |
+
+## 36. Automated unit-test tooling (L1)
+
+Runner configuration: `pyproject.toml:21-24` — `testpaths = ["tests"]`, `pythonpath = ["."]`, `asyncio_default_fixture_loop_scope = "function"`. Command: `uv run pytest -q` (`README.md:58`).
+
+| Test file | Tests | What it verifies | Representative evidence |
+|---|---|---|---|
+| `tests/test_prompts.py` | 10 | Every required sentence/rule in `SYSTEM_PROMPT`: observe-first, explain steps, RESULT line, page-read credentials, tool guidance, selector hygiene, single-tool rule, credential rule, dropdown option rule, required-page/evidence rules | `test_fixed_result_line_contract`, `test_selector_hygiene_guidance` |
+| `tests/test_result_parser.py` | 9 | `parse_result` semantics: PASS, FAIL, missing, last-match-wins, markdown wrapping, CRLF/lowercase, substring rejection, conditional-sentence rejection, trailing-rationale rejection | `test_conditional_sentence_is_not_a_result_line` |
+| `tests/test_tools.py` | 8 | 9 expected tool names; `FillTool` / `SelectOptionTool` identity and input schemas; `GetElementsTool` enhanced defaults; `is_host_allowed`; `NavigateTool` identity | `test_get_elements_enhanced_defaults`, `test_host_allowlist_helper` |
+| `tests/test_agent.py` | 5 | `SingleToolCallMiddleware`: trims multiple tool calls to the first, leaves single call untouched, leaves final answer untouched, empty state; final-message reset assertion | `test_trims_multiple_tool_calls_to_first` |
+| `tests/test_cli.py` | 5 | Exit-code mapping 0/1/2; task resolution (scenario file, positional, missing→ValueError); CLI overrides for empty/headless/timeout/model/ reasoning | `test_exit_codes`, `test_make_settings_overrides` |
+| `tests/test_config.py` | 4 | Default values, `from_env()` defaults equality, env overrides (all vars), frozen dataclass | `test_from_env_overrides`, `test_settings_is_frozen` |
+
+**What L1 cannot prove:** anything requiring a model, a browser, the live site, or the `run_task` orchestration loop (§24, §42).
+
+## 37. Component probe tooling (L2)
+
+| Probe | Command | What it verifies | Success signal | Limitations |
+|---|---|---|---|---|
+| Model probe `probes/01_model_check.py` | `uv run python probes/01_model_check.py [--reasoning default\|on\|off]` (`README.md:46`; probe lines 36-81) | `ChatOllama` plain reply and a toy tool call (`get_weather`, line 66); latency printed for both | `RESULT: chat=PASS tool_call=PASS` (line 80), exit 0 | Does not verify GPU residency itself (manual `ollama ps`), no real browser tools |
+| Browser probe `probes/02_toolkit_probe.py` | `uv run python probes/02_toolkit_probe.py [--headless]` (`README.md:47`; probe lines 114-125) | 9 tools via `build_tools` (line 47); navigate → 200; `get_elements input` names; fill username/password; click login; waits for `.inventory_item_name`; `current_webpage` → inventory; 6 product names; `select_option za` → descending then `az` → ascending (polled ≤5 s); `extract_text` contains `Products`; `extract_hyperlinks`; cleanup in `finally` | `PROBE RESULT: PASS` (line 108), exit 0 | No LLM; depends on live saucedemo and its public demo account (hard-coded at lines 24-25); no negative-path checks |
+
+## 38. Scenario acceptance and gate tooling (L3/L4)
+
+**Runner:** `uv run python -m src.cli --scenario scenarios/<file>.md` (`README.md:50-52`), options `--headless`, `--timeout`, `--model`, `--reasoning`; output = streamed trace + `=== SUMMARY ===` + exit code (`src/cli.py:66-83`); artefact `runs/<UTC>.log` (`src/agent.py:114-119`).
+
+| Scenario | File | Verified result | Log | Gate reference |
+|---|---|---|---|---|
+| S1 `login_demo` | `scenarios/login_demo.md` | 3 headed PASS (159.7 / 143.4 / 171.3 s) + 1 headless PASS (264.3 s), 7 calls | `runs/…T084029Z`, `…T084329Z`, `…T084608Z`, `…T084921Z` | `docs/gate-report-g4.md:9-14` |
+| S1 regression | same | PASS 207.4 s, 7 calls (post-Phase-5 prompt) | `runs/20261226T101308Z.log` | `docs/gate-report-g5.md:13` |
+| S2 `sort_order` | `scenarios/sort_order.md` | PASS 477.3 s, 14 calls; option values read, `az` selected, 6 names ascending | `runs/20261226T092131Z.log` | `docs/gate-report-g5.md:11` |
+| S3 `cart_count` | `scenarios/cart_count.md` | PASS 303.0 s, 11 calls; cart showed `$29.99` + `$9.99` | `runs/20261226T100733Z.log` | `docs/gate-report-g5.md:12` |
+| S4 `checkout_total` | `scenarios/checkout_total.md` | Excluded from agent suite (≈10–15 calls vs 600 s budget) | — | `docs/gate-report-g5.md:49-53` |
+
+**Gate reports as verification artefacts:**
+
+| Gate report | Covers |
+|---|---|
+| `docs/gate-report-g1-g2.md` | G-1 model probe + GPU residency; G-2 9 tools + probe + cleanup |
+| `docs/gate-report-g3.md` | G-3 first S1 PASS, trace timestamps |
+| `docs/gate-report-g4.md` | G-4 3 headed + 1 headless; exit codes 0/1/2; timeout/cleanup; allowlist; README |
+| `docs/gate-report-g5.md` | G-5 S2/S3 verified PASS; model speed study; S4 exclusion |
+| `docs/target-state-spec.md` §7, `docs/implementation-plan.md` §5 | Acceptance criteria / test strategy traceability |
+
+**Exit-code and negative-path checks (evidence):**
+
+| Check | Command / scenario | Observed | Evidence |
+|---|---|---|---|
+| Exit 0 | headless S1 | `RESULT: PASS` | `docs/gate-report-g4.md:36` |
+| Exit 1 | temporary false-heading scenario in `/tmp` | 91.7 s, 4 calls, `RESULT: FAIL` | `docs/gate-report-g4.md:37` |
+| Exit 2 (timeout) | `--headless --timeout 3` on S1 | 4.5 s, `timeout after 3s`, `MISSING` | `docs/gate-report-g4.md:38` |
+| Exit 2 (recursion) | S2 with limit 25 | `GraphRecursionError` after 9 calls | `docs/gate-report-g5.md:19` |
+| Exit 2 (missing RESULT) | model stopped after one tool call | `RESULT: MISSING` | `runs/20261226T095237Z.log` |
+| Exit 2 (malformed selector) | `qwen3:1.7b` trial | `Page.click: Unexpected token` | `runs/20261226T100537Z.log` |
+
+## 39. Diagnostics and manual verification commands used
+
+| Concern | Command | Expected | Evidence |
+|---|---|---|---|
+| GPU residency | `ollama ps` and `nvidia-smi --query-gpu=memory.used,memory.free --format=csv,noheader` | `100% GPU`, ctx 8192; free ≥300 MiB (~443–492 MiB observed) | `README.md:148-150`; `docs/gate-report-g1-g2.md` |
+| Orphan browser/driver | `ps -eo args \| grep -E '[c]hrome-linux64\|[p]laywright/driver' \| wc -l` | `0` before and after runs | `docs/gate-report-g4.md:45`; today → 0 |
+| Credentials in code/scenarios | `rg -n 'secret_sauce\|standard_user' src/ scenarios/ tests/` | no matches | today → none |
+| Removed article link | search Markdown/text for the removed article link (purged from files in commit `7da352e`) | no matches in working tree | today → none |
+| Markdown language | `rg -n '[\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}]' --glob '*.md'` | no matches | today → none |
+| Mermaid rendering | `mmdc -i block.mmd -o block.svg` using `@mermaid-js/mermaid-cli` 12.2.0 + cached Chromium 1260 (`/tmp/mmdcheck`, not a repo dependency) | every block renders non-empty SVG | all 9 blocks in this document pass after Part IV append |
+| Local doc references | Python scan of backticked paths against the filesystem | 0 missing | validated for this document |
+| Run-log inventory | `ls runs/*.log \| wc -l` | 23 local logs (gitignored) | today → 23 |
+
+## 40. Runtime and dependency components required for verification
+
+| Component | Version / default | Role | Evidence |
+|---|---|---|---|
+| Python | 3.14.4 via `uv` 0.11.7 | Runtime | `.python-version`; `pyproject.toml:4` (`>=3.11,<3.15`) |
+| Core stack | `langchain==1.7.1`, `langchain-community==0.4.2`, `langchain-ollama==1.2.0`, `playwright==1.66.1`, `beautifulsoup4>=4.15.0`, `lxml>=6.2.1` | Agent, tools, browser | `pyproject.toml:5-12` |
+| Dev/test stack | `pytest>=9.2.0`, `pytest-asyncio>=1.5.0`, `nest-asyncio>=1.6.0` | L1 tests | `pyproject.toml:14-19` |
+| Ollama | 0.21.0 at `http://localhost:11434` | Model serving | `src/config.py:9`; `README.md:37` |
+| Default model | `qwen3:4b` (2.5 GB weights, 4.1 GB loaded, 100% GPU, ctx 8192) | Agent brain | `README.md:121-126`; `docs/gate-report-g1-g2.md` |
+| Fast/trial models present locally | `qwen2.5:7b` (fast opt-in), `qwen2.5:3b`, `llama3.2:3b`, `phi4-mini`, `qwen3:1.7b` (rejected) | Speed experiments only | `README.md:124-132`; `docs/gate-report-g5.md:26-45` |
+| Chromium | v1260 via Playwright 1.66.1 (`~/.cache/ms-playwright`) | Browser runtime | `README.md:34-35` |
+| Display | WSLg `DISPLAY=:0` | Headed runs | `README.md:34` |
+| Target site | `https://www.saucedemo.com/` | Scenarios and probe | `scenarios/*.md`; `probes/02_toolkit_probe.py:23` |
+| Logs | `runs/<UTC>.log` | Per-run evidence | `src/agent.py:114-119`; `.gitignore` |
+
+## 41. Journey-to-verification coverage matrix
+
+| Journey (Part III) | Verification components | Automated today? | Evidence | Coverage gaps |
+|---|---|---|---|---|
+| J1 First-time setup | `probes/01_model_check.py`, `probes/02_toolkit_probe.py`, `pytest` | Partly (unit tests local; probes manual) | Today: probe 01 PASS, probe 02 PASS, 41 tests pass | No script checks Ollama service / Chromium cache before running; no `uv sync` smoke script |
+| J2 Run a prepared scenario | S1–S3 scenarios, exit-code tests, run logs, gate reports | Partly (unit tests for CLI helpers; scenario runs manual) | `docs/gate-report-g4.md:9-14`, `docs/gate-report-g5.md:9-13` | Scenario runs are not in pytest or CI; no automated assertion that scenario PASS is grounded in log evidence |
+| J3 Diagnose and recover | `tests/test_cli.py::test_exit_codes`, `tests/test_result_parser.py`; manual timeout/recursion/missing/crash checks | Partly | `docs/gate-report-g4.md:32-45`, `docs/gate-report-g5.md:17-24`, logs `085403Z`, `091644Z`, `095237Z`, `100537Z` | No pytest test for `run_task` timeout/cleanup or invalid env vars; orphan check manual |
+| J4 Author/tune a scenario | `tests/test_prompts.py` (contract), scenario files, gate-report workflow | No (authoring is manual) | `docs/gate-report-g5.md:17-23` (tuning loop) | No scenario linter (goal must request RESULT, no credentials), secret scan manual |
+| J5 Choose model/speed | `probes/01_model_check.py --reasoning`, g5 speed table, `tests/test_config.py` | No benchmark harness | `README.md:119-132`, `docs/gate-report-g5.md:26-45` | Speed/VRAM measurements are manual; no regression benchmark |
+| J6 Maintain/extend | `pytest` (41), probes, S1–S3 reruns, docs checks | Partly | Today: 41 tests, probes PASS | No CI/pre-commit; Mermaid CLI validation is ad hoc (`/tmp/mmdcheck`, not in repo) |
+| J7 Scripted baseline / CI | `tests/` only (unit) | No | `README.md:30` (G-6 not started) | Entire Phase 6 unimplemented |
+
+## 42. Verification gaps and recommendations
+
+1. **No CI / pre-commit:** all checks are manual commands; add a CI job running `uv run pytest -q` and the two probes (probe 02 with `--headless`) on push.
+2. **No pytest-level integration test:** `run_task`, `consume`, log writers, timeout/cancel and cleanup paths are verified only by scripted runs; add a mocked-agent test for timeout/cleanup/exit codes.
+3. **No automated scenario evidence check:** a PASS must be justified by observed tool results; today a reviewer reads the log (S3 ungrounded PASS was caught manually, `docs/gate-report-g5.md:21`).
+4. **Probe 02 depends on live saucedemo and hard-coded public demo credentials** (`probes/02_toolkit_probe.py:23-25`); acceptable for a practice site, but pin or serve a local fixture for repeatability.
+5. **No coverage measurement:** add `pytest-cov` if quantitative coverage is wanted.
+6. **No Mermaid/reference check in the repository:** the validation used `@mermaid-js/mermaid-cli` in `/tmp`; a small `scripts/check_docs.py` would make it repeatable.
+7. **No invalid-environment tests:** bad numeric env values are an inferred uncaught-`ValueError` path (§15).
+8. **`runs/` grows unbounded (23 logs today):** add retention if used regularly.
+9. **No license file** and **no benchmark harness** for model choice.
+
+## 43. Verification command cheat-sheet (as re-run on 2026-12-26, current tree)
+
+| Step | Command | Observed result |
+|---|---|---|
+| Unit tests | `uv run pytest -q` | `41 passed, 1 warning in 7.71s` (wall 20.3 s) |
+| Model probe | `uv run python probes/01_model_check.py` | `RESULT: chat=PASS tool_call=PASS` (44.7 s) |
+| Browser probe | `uv run python probes/02_toolkit_probe.py --headless` | `PROBE RESULT: PASS` (9 tools, `za`/`az` sort) |
+| Scenario S1 | `uv run python -m src.cli --scenario scenarios/login_demo.md [--headless]` | PASS 143.4–207.4 s headed / 264.3 s headless |
+| Scenario S2 | `uv run python -m src.cli --scenario scenarios/sort_order.md` | PASS 477.3 s, 14 calls |
+| Scenario S3 | `uv run python -m src.cli --scenario scenarios/cart_count.md` | PASS 303.0 s, 11 calls |
+| Orphan check | `ps -eo args \| grep -E '[c]hrome-linux64\|[p]laywright/driver' \| wc -l` | `0` |
+| Secrets scan | `rg -n 'secret_sauce\|standard_user' src/ scenarios/ tests/` | none |
+| Docs diagrams | `mmdc` on every fenced `mermaid` block | all 9 blocks render to SVG |
+
+## 44. Tooling-inventory evidence checklist (jeff-explore-code-skill)
+
+- [x] Located every test/verification entry point: pytest files (41 tests), 2 probes, 4 scenario files, 4 gate reports, run logs, doc checks
+- [x] Mapped each component to the user journeys J1–J7 (§41)
+- [x] Re-ran L1 (pytest) and L2 (probes 01/02) against the current tree and recorded outputs (§43)
+- [x] Cited source, test, doc, and gate-report line references
+- [x] Distinguished automated vs manual vs missing verification; marked the inferred invalid-env path
+- [x] Noted tooling outside the repo (Ollama models, Chromium cache, `/tmp/mmdcheck` Mermaid CLI, gitignored `runs/`)
+- [x] Preserved all existing sections (Part I architecture, Part II detailed design, Part III user journeys)
