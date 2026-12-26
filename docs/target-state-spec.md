@@ -36,7 +36,7 @@ flowchart TB
         CU["2 custom tools<br/>fill_element, select_option"]
     end
     subgraph RUNTIME["Runtime"]
-        BR["src/browser.py<br/>create_async_playwright_browser"]
+        BR["src/browser.py<br/>async_playwright().start() + chromium.launch"]
         CH["Chromium 1260<br/>~/.cache/ms-playwright"]
         OL["Ollama :11434<br/>qwen3:4b, temperature 0.5"]
         WEB["https://www.saucedemo.com"]
@@ -111,7 +111,7 @@ All files are **new** (current repo has only `PLAN.md` and `docs/`). See `docs/i
 | Component | File | Responsibility | Key interface |
 |---|---|---|---|
 | Settings | `src/config.py` | Model, Ollama URL, temperature 0.5, `num_ctx` 8192, headless flag, timeout 600 s, runs dir, allowed hosts | `Settings` dataclass; env overrides |
-| Browser lifecycle | `src/browser.py` | Create async browser via `create_async_playwright_browser(headless=...)`; guarantee close; one context per task | `open_browser(settings)`, `async def close_browser(browser)` |
+| Browser lifecycle | `src/browser.py` | Start Playwright via `async_playwright().start()` + `chromium.launch()` (helper is sync-only, see implementation-plan D-2); keep the Playwright handle; guarantee close; one context per task | `open_browser(headless) -> BrowserSession`, `async close_browser(session)` |
 | Tool layer | `src/tools.py` | 7 upstream toolkit tools + `fill_element` + `select_option`; isolates toolkit construction | `build_tools(async_browser) -> list[BaseTool]` |
 | Prompt contract | `src/prompts.py` | System prompt: observe first, explain steps, read creds from page, no secrets, final `RESULT:` line | `SYSTEM_PROMPT: str` |
 | Agent runner | `src/agent.py` | `create_agent(model, tools, system_prompt)`; stream messages; write log; parse RESULT line; return `RunResult` | `async def run_task(task: str, settings: Settings) -> RunResult` |
@@ -204,5 +204,5 @@ Finally, you must output one line: RESULT: PASS or RESULT: FAIL, with the basis 
 - A1 — qwen3:4b can reliably produce multi-step tool calls on 3.14 / langchain 1.7.1 (Phase 1/3).
 - A2 — qwen3:4b + 8k context fits in 4,090 MiB free VRAM without spilling (Phase 1).
 - A3 — Adding 2 custom tools keeps the agent's tool choice reliable (Phase 3).
-- A4 — The SPA render-after-click lag observed in probes is handled by re-observation + the 1,000 ms click timeout is sufficient for saucedemo (Phase 3); mitigation: construct `ClickTool(async_browser=..., playwright_timeout=5000)`.
+- A4 — RESOLVED in Phase 2: the default click timeout and `visible_only=True` selector both failed on login; `ClickTool(visible_only=False, playwright_timeout=5_000)` clicks successfully. SPA render-after-click lag still needs re-observation in Phase 3.
 - A5 — Headed WSLg sessions remain stable across ≥3 runs (Phase 4).

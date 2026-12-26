@@ -126,11 +126,11 @@ Total estimated effort: Phases 0–4 ≈ 2.5–4 h; Phase 5 ≈ 1–1.5 h; Phase
 
 | Task | Action | Done when |
 |---|---|---|
-| P2-1 | `src/browser.py`: wrap `create_async_playwright_browser(headless=settings.headless)`; `close_browser()` awaits `browser.close()` | Probe closes browser in `finally`; no orphan Chromium |
+| P2-1 | `src/browser.py`: `open_browser(headless)` starts Playwright via `async_playwright().start()` + `chromium.launch` and returns a `BrowserSession(playwright, browser)`; `close_browser(session)` closes the browser and stops the driver (see delta D-2) | Probe closes browser in `finally`; no orphan Chromium |
 | P2-2 | `src/tools.py` — upstream: `PlayWrightBrowserToolkit.from_browser(async_browser=b).get_tools()` (7) | Tool names match verified list |
 | P2-3 | `src/tools.py` — `FillTool(BaseBrowserTool)`: `FillToolInput(selector: str, text: str)`; `name="fill_element"`; `_arun` uses `aget_current_page` + `page.fill(selector, text, timeout=5_000)`; returns `Filled '<selector>'` or `Unable to fill '<selector>'`; never echoes `text` | Unit test checks schema; probe performs real fill |
 | P2-4 | `src/tools.py` — `SelectOptionTool(BaseBrowserTool)`: `SelectOptionToolInput(selector: str, value: str)`; `name="select_option"`; `page.select_option(selector, value, timeout=5_000)`; returns `Selected '<value>' in '<selector>'` | Probe selects `az` on `.product_sort_container` |
-| P2-5 | `build_tools(async_browser) -> list[BaseTool]`: assert 9 unique names. If click timeouts appear (A4), construct `ClickTool(async_browser=b, playwright_timeout=5_000)` directly (verified fields) | `len(build_tools(b)) == 9` |
+| P2-5 | `build_tools(async_browser) -> list[BaseTool]`: assert 9 unique names. Construct `ClickTool(async_browser=b, visible_only=False, playwright_timeout=5_000)` directly (both defaults failed in Phase 2, see delta D-3) | `len(build_tools(b)) == 9` |
 | P2-6 | `probes/02_toolkit_probe.py` (no LLM): list 9 names → navigate saucedemo → expect "status code 200" → `get_elements(input, ["name"])` → `user-name, password, login-button` (verified) → fill both → click login → re-observe (wait for `.inventory_item`/re-read) → `select_option(...,"az")` → names ascending (verified true) → close | Prints PASS summary; process check unchanged |
 
 **Gate G-2:** probe green; 9 tools; `pgrep -f chrome-linux64 | wc -l` equals pre-run baseline.
@@ -248,7 +248,7 @@ Total estimated effort: Phases 0–4 ≈ 2.5–4 h; Phase 5 ≈ 1–1.5 h; Phase
 |---|---|---|---|
 | R1 | 4B model plans poorly on multi-step tasks | Phase 1/3 logs: loops, ignored tools | Keep scenarios ≤6 steps; fallback `qwen3:8b` partial offload; drop S4 |
 | R2 | Malformed tool calls / long thinking blocks | Phase 1 probe | Disable thinking (D5); `recursion_limit`; lower temperature only if path diverges |
-| R3 | `click_element` 1,000 ms default times out on SPA | Phase 3 logs "Unable to click" | Construct `ClickTool(async_browser=..., playwright_timeout=5_000)` (field verified) |
+| R3 | `click_element` defaults unusable: 1,000 ms timeout; `visible_only=True` appends `>> visible=1` (0 matches in Playwright 1.66.1) | Confirmed in Phase 2 probe: "Unable to click on element '#login-button'" | Construct `ClickTool(async_browser=..., visible_only=False, playwright_timeout=5_000)` in `build_tools` |
 | R4 | Stale reads after SPA click (observed in probes) | Phase 3 log shows old screen | Prompt "re-observe after every action"; optional `wait_for_element` custom tool if still frequent |
 | R5 | VRAM spill (4,090 MiB free; 4b = 2.5 GB weights + KV) | Phase 1 `ollama ps` shows CPU | `num_ctx=4096`, one model at a time, `OLLAMA_MAX_LOADED_MODELS=1` |
 | R6 | `langchain-community` sunset breaks toolkit | DeprecationWarning observed | Pin `0.4.2`; isolate in `src/tools.py`; fallback custom Playwright tools (B) |
@@ -272,6 +272,8 @@ Open assumptions A1–A5 are validated at Gates G-1/G-3/G-4 as listed there.
 | §4 Phase 5: `cart_total` subtotal on cart page | Replaced by `cart_count` (S3); subtotal relation moved to stretch `checkout_total` (S4) | Live probe: cart page has no subtotal label; checkout step two shows `Item total: $39.98` |
 | §5 prompt contract | Adds "re-observe after every action" and "tool results may lag SPA render" | Observed render-after-navigation race |
 | §4 Phase 3 "first real run" | Adds gate G-3 and a `recursion_limit` loop bound | Article §06 pitfall 1 (loop risk on 4B) |
+| Phase 2 browser creation via `create_async_playwright_browser` | `src/browser.py` uses `async_playwright().start()` + `chromium.launch()` and keeps the Playwright handle for `stop()` (delta D-2) | Helper is synchronous (`run_until_complete`) — unusable inside the async agent loop, and it exposes no handle to stop the driver |
+| Phase 2 assumes upstream `click_element` defaults work | `build_tools` constructs `ClickTool(visible_only=False, playwright_timeout=5_000)` (delta D-3) | `>> visible=1` matches 0 elements in Playwright 1.66.1; the 1,000 ms timeout fails on login submit |
 | Everything else (§1, §2, §3, §4 Phases 0–6 core, §6–§8) | Kept, restated with traceable IDs | Probe evidence matches |
 
 ## 10. Traceability matrix

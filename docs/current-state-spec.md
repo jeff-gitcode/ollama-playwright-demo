@@ -121,6 +121,8 @@ Additional direct evidence from the package:
 
 - `BaseBrowserTool.from_browser(sync_browser, async_browser)` accepts **only** browser arguments (`tools/playwright/base.py`); per-tool defaults such as `playwright_timeout` must be set when constructing a tool directly (`ClickTool(async_browser=..., playwright_timeout=5000)`).
 - `aget_current_page(browser)` (`tools/playwright/utils.py`) returns the active page or creates a context/page when none exists — the pattern a custom tool should reuse.
+- `create_async_playwright_browser` is a **synchronous** function; it calls `run_until_complete` on the event loop (`tools/playwright/utils.py`), so it cannot be awaited inside the async agent loop and leaves no Playwright handle for stopping the driver.
+- `ClickTool.visible_only=True` (the default) appends `>> visible=1` to the selector. Verified against saucedemo with Playwright 1.66.1: `#login-button` → 1 match, `#login-button >> visible=true` → 1 match, `#login-button >> visible=1` → **0 matches**. The default click therefore cannot find the login button. The 1,000 ms default timeout also fails on the login submit navigation.
 - Tool docstrings carry a **security note**: by default navigation allows arbitrary URLs (the tool limits schemes to http/https, but not hosts); restrict hosts for non-demo use.
 
 ## 7. Technical debt, risks, unknowns (current state)
@@ -138,7 +140,7 @@ Risks / assumptions pending verification:
 - `langchain-community` is sunset; a future upgrade can break the toolkit (0.4.2 pinned).
 - Headed WSLg stability across repeated runs is unproven beyond one launch.
 - Whether `openbmb/minicpm5-2b` supports tool calling is unknown.
-- Default 1,000 ms click timeout may be too tight for the SPA's render-after-navigation behavior (§5).
+- Phase 2 confirmed that ClickTool defaults are unusable on saucedemo: the 1,000 ms timeout fails on login submit and `visible_only=True` (`>> visible=1`) matches 0 elements in Playwright 1.66.1. Resolved in `src/tools.py` by constructing `ClickTool(visible_only=False, playwright_timeout=5_000)`.
 
 Unknowns that cannot be answered from current evidence:
 
