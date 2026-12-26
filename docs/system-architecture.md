@@ -9,7 +9,7 @@
 
 | Evidence source | Status | Notes |
 |---|---|---|
-| Repository source | Available | `src/` (6 modules, 697 lines), `probes/` (2 files), `tests/` (6 files, 41 tests), `scenarios/` (4 files) |
+| Repository source | Available | `src/` (7 modules, 936 lines), `ui/app.py` (274 lines), `probes/` (2 files, 215 lines), `tests/` (7 files, 47 tests), `scenarios/` (4 files) |
 | Git history | Available | 11 commits on `master`, all dated 2026-12-26; no branches/tags |
 | Pull requests | None | No PR workflow used; repository was pushed directly to GitHub |
 | CodeGraph MCP / CLI | Unavailable | MCP tool not exposed; CLI under WSL fails with `MODULE_NOT_FOUND` |
@@ -85,9 +85,11 @@ flowchart TB
 | `src/browser.py` | 45 | Async Playwright lifecycle with driver handle | `BrowserSession` (20), `open_browser` (27), `close_browser` (38) |
 | `src/config.py` | 55 | Frozen settings from env | defaults (8–16), `Settings` (27), `Settings.from_env` (42) |
 | `src/prompts.py` | 17 | System prompt contract | `SYSTEM_PROMPT` (3) |
+| `src/logview.py` | 239 | Parse run logs and verification checks for the Streamlit UI | `parse_run_log`, `ParsedLog`, `LogStep`, `VerificationCheck`, `verification_checks` |
+| `ui/app.py` | 274 | Streamlit 1.69.0 journey UI (Run journey / Verify a run / About) | `main`, `run_journey`, `render_parsed` |
 | `probes/01_model_check.py` | 85 | Model reply + toy tool call + latency | `get_weather` (24), `main` (36) |
 | `probes/02_toolkit_probe.py` | 130 | No-LLM verification of the 9 tools | `_read_product_names` (28), `_wait_for_names` (35), `run` (44) |
-| `tests/` (6 files) | 339 | Offline unit tests | 41 tests (see §9) |
+| `tests/` (7 files) | 451 | Offline unit tests (including `test_logview.py`) | 47 tests (see §9) |
 
 ## 5. Entry points and call flow
 
@@ -294,7 +296,7 @@ Architecture-relevant evolution: the 9-tool layer and custom tools arrived in `d
 - [x] Located an entry point — `src/cli.py::main` (L66), probes
 - [x] Built the relevant call chain — §5 sequence diagram with line references
 - [x] Examined dependencies — §9 (pyproject + imports)
-- [x] Checked relevant source and tests — all six `src` modules read, 41 tests inventoried
+- [x] Checked relevant source and tests — all seven `src` modules read, 47 tests inventoried
 - [x] Checked git history — §11 (11 commits)
 - [x] Checked blame/introducing changes where relevant — commit-level attribution in §11
 - [x] Checked related pull requests — none exist (noted)
@@ -310,7 +312,7 @@ Architecture-relevant evolution: the 9-tool layer and custom tools arrived in `d
 # Part II — System Detailed Design (deep dive)
 
 - **Date:** 2026-12-26 (same revision, HEAD `7da352e` at analysis time)
-- **Method:** `jeff-explore-code-skill` — complete line-level reads of all `src/*.py` modules (697 lines), probes (215 lines), and the 41 unit tests; cross-checked against run logs and gate reports
+- **Method:** `jeff-explore-code-skill` — complete line-level reads of all `src/*.py` modules (936 lines), `ui/app.py` (274 lines), probes (215 lines), and the 47 unit tests; cross-checked against run logs and gate reports
 - **Evidence limits:** CodeGraph/GitNexus unavailable (see §1); every statement below cites `file:line`. Items labelled *inference* follow from reading the code path but were not exercised at runtime.
 
 ## 14. Detailed class and data model
@@ -610,7 +612,7 @@ with `MULTILINE | IGNORECASE`. `parse_result` (`src/agent.py:39-45`) returns the
 
 ## 24. Verification coverage and detailed-design evidence checklist
 
-**Covered by 41 offline tests:** prompt contract strings (10), middleware behaviour (5), settings/env parsing and immutability (4), CLI helpers/exit codes (5), RESULT parser edge cases (9), tool schemas/names/allowlist (8).
+**Covered by 47 offline tests:** prompt contract strings (10), middleware behaviour (5), settings/env parsing and immutability (4), CLI helpers/exit codes (5), RESULT parser edge cases (9), tool schemas/names/allowlist (8), run-log parsing and checks (6).
 
 **Not covered by automated tests (gaps):**
 - `run_task` orchestration itself (`consume`, log writers, timeout/cancel path) has no pytest-level test; verified only through CLI runs and gate reports.
@@ -630,7 +632,7 @@ with `MULTILINE | IGNORECASE`. `parse_result` (`src/agent.py:39-45`) returns the
 
 # Part III — User Journeys (deep dive)
 
-- **Date:** 2026-12-26 (revision HEAD `f9cd7d8`)
+- **Date:** 2026-12-26 (revision HEAD `50f6cc7`; Part III updated after the Streamlit UI — see Part V)
 - **Method:** `jeff-explore-code-skill` (user-journey mode) — README commands (`README.md:39-63`), scenario goals (`scenarios/*.md`), CLI/entry code (`src/cli.py`, `src/agent.py`), gate reports (`docs/gate-report-g3.md`, `-g4.md`, `-g5.md`), and run logs (`runs/*.log`)
 - **Definition:** a user journey here is an actor-level path through documented entry points, the artefacts produced, the signals that tell the user it worked, and the recovery paths when it did not. Statements cite repository evidence; unexercised steps are marked *inference*.
 
@@ -638,7 +640,7 @@ with `MULTILINE | IGNORECASE`. `parse_result` (`src/agent.py:39-45`) returns the
 
 | Actor | Goal | Main touchpoints |
 |---|---|---|
-| A1 Test engineer / developer | Run one natural-language UI check and trust its verdict | `README.md:39-63`, `src/cli.py`, `runs/*.log` |
+| A1 Test engineer / developer | Run one natural-language UI check and trust its verdict | `README.md:39-63` (CLI), README “Web UI (Streamlit)” section, `src/cli.py`, `ui/app.py`, `src/logview.py`, `runs/*.log` |
 | A2 Test author | Add or tighten a scenario goal | `scenarios/*.md`, `docs/gate-report-g5.md` |
 | A3 Maintainer | Extend tools, prompt, or tests without breaking scenarios | `src/tools.py`, `src/prompts.py`, `tests/`, `probes/` |
 | A4 CI operator (optional, not implemented) | Run checks headless in automation | `--headless`, README G-6 “Not started” (`README.md:30`) |
@@ -649,10 +651,14 @@ flowchart TD
     B --> C["ollama pull qwen3:4b (README L43)"]
     C --> D["Run health probes (README L46-47)"]
     D --> E["Choose a scenario in scenarios/*.md"]
-    E --> F["Run uv run python -m src.cli --scenario FILE (README L50-52)"]
+    E --> F["CLI: uv run python -m src.cli --scenario FILE (README L50-52)"]
+    E --> U["Optional UI: uv run streamlit run ui/app.py"]
+    U --> F
     F --> G["runs/UTC-timestamp.log plus streamed stdout"]
     G --> H{"Exit code"}
-    H -->|0 PASS| I["Spot-check log evidence"]
+    G --> V["UI Verify tab: pick runs/*.log (ui/app.py)"]
+    V --> I["Spot-check log evidence"]
+    H -->|0 PASS| I
     H -->|1 FAIL| J["Read log, tighten scenario or prompt, rerun"]
     H -->|2 timeout or error or MISSING| K["Read log footer, adjust timeout, scenario, or model, rerun"]
     I --> L{"3 headed plus 1 headless PASS?"}
@@ -664,12 +670,13 @@ flowchart TD
 
 | Journey | Actor | Trigger / command | Artefact produced | Success signal |
 |---|---|---|---|---|
-| J1 First-time setup | A1 | `uv sync`, `ollama pull qwen3:4b`, probes, `pytest` (`README.md:42-58`) | `.venv/`, Ollama model | Probes PASS, 41 tests pass |
-| J2 Run a scenario | A1 | `uv run python -m src.cli --scenario scenarios/login_demo.md` (`README.md:50`) | `runs/<UTC>.log`, summary block | Exit 0 + `RESULT: PASS` |
-| J3 Diagnose outcome | A1 | Read summary + log footer | — | Exit code and log error understood; recovery chosen |
+| J1 First-time setup | A1 | `uv sync`, `ollama pull qwen3:4b`, probes, `pytest` (`README.md:42-58`); optional UI `uv run streamlit run ui/app.py` (README Web UI section) | `.venv/`, Ollama model | Probes PASS, 47 tests pass |
+| J2 Run a scenario | A1 | `uv run python -m src.cli --scenario scenarios/login_demo.md` (`README.md:50`) or **Run journey** tab in `ui/app.py` | `runs/<UTC>.log`, summary block, UI Latest run panel | Exit 0 + `RESULT: PASS` |
+| J3 Diagnose outcome | A1 | Read summary + log footer, or **Verify a run** tab in `ui/app.py` | UI/local verification checks, step table | Exit code and log error understood; recovery chosen |
 | J4 Author a scenario | A2 | New `scenarios/<name>.md` | Scenario file (+ optional gate report) | Grounded PASS on the new goal |
-| J5 Choose model / speed | A1 | `--model`, `--reasoning`, env vars (`README.md:71-83`) | Model choice recorded in log header | Suitable speed/reliability trade-off |
+| J5 Choose model / speed | A1 | `--model`, `--reasoning`, env vars (`README.md:71-83`); same fields in the UI Run journey tab | Model choice recorded in log header | Suitable speed/reliability trade-off |
 | J6 Extend the agent | A3 | Edit `src/tools.py`, `src/prompts.py`, tests, probes | Code + tests + gate report | `pytest`, probes, S1–S3 regression PASS |
+| J8 Run and verify via UI | A1 | `uv run streamlit run ui/app.py` → Run journey / Verify a run tabs | `runs/<UTC>.log`, parsed step table, checks | Verdict + 5 verification checks (Part V) |
 | J7 Scripted baseline / CI | A4 | Not implemented (Phase 6) | — | — |
 
 ## 26. J1 — First-time setup and health check
@@ -681,8 +688,9 @@ flowchart TD
 | 3 | `ollama pull qwen3:4b` | `README.md:43`; model registered in Ollama | 2.5 GB model listed |
 | 4 | `uv run python probes/01_model_check.py` | `probes/01_model_check.py`; `ChatOllama` chat + toy tool call | `RESULT: chat=PASS tool_call=PASS` |
 | 5 | `uv run python probes/02_toolkit_probe.py` | `probes/02_toolkit_probe.py:44-111` (opens Chromium, 9 tools, login, sort, close) | `PROBE RESULT: PASS`, 0 orphan processes |
-| 6 | `uv run pytest -q` | `tests/` (41 tests) | `41 passed` |
+| 6 | `uv run pytest -q` | `tests/` (47 tests) | `47 passed` |
 | 7 | Optional environment checks | `README.md:32-37` (WSLg `DISPLAY=:0`, Chromium v1260, Ollama at `:11434`) | Prerequisites met |
+| 8 | Optional UI launch | `uv run streamlit run ui/app.py` (README Web UI section); Streamlit 1.69.0 dev dependency | UI serves at localhost:8501; `/_stcore/health` → ok |
 
 **Failure branches and recovery:**
 
@@ -694,6 +702,8 @@ flowchart TD
 ## 27. J2 — Primary journey: run a prepared scenario
 
 Command: `uv run python -m src.cli --scenario scenarios/login_demo.md` (`README.md:50`), optionally `--headless`, `--timeout`, `--model`, `--reasoning` (`README.md:82-83`).
+
+**UI path (optional):** `uv run streamlit run ui/app.py` → **Run journey** tab. The form selects the scenario, model, headless, timeout, and reasoning mode, then runs the same CLI command as a subprocess and streams its output into the page. On completion the **Latest run** panel shows the verdict, the five verification checks, the step table, and the raw log (Part V §46). UI smoke evidence is in Part V §47.
 
 | # | User-visible step | System behaviour (evidence) |
 |---|---|---|
@@ -745,6 +755,8 @@ Command: `uv run python -m src.cli --scenario scenarios/login_demo.md` (`README.
 | Run finished but a Chromium process lingers | — | Should not happen | Check `ps -eo args \| grep -E '[c]hrome-linux64\|[p]laywright/driver' \| wc -l` → expected 0 (`docs/gate-report-g4.md:45`) |
 
 **Diagnosis checklist for the user:** open the newest log (`runs/` sorted by name/time), read the `# task`, `# model`, `# error` and `# result` lines, then the `[tool_call]`/`[tool_result]` pairs, and confirm the verdict with the tool outputs that justify it. The log lines carry `[+SS.Ss]` elapsed timestamps (`src/agent.py:129-130`), so the slow step is identifiable.
+
+**UI shortcut:** the **Verify a run** tab applies `src/logview.py::verification_checks` to any selected log and renders the step table. It flags a missing RESULT line, a recorded error, tool-call count mismatches, and steps without results (Part V §46).
 
 ## 29. J4 — Author or tune a scenario
 
@@ -825,26 +837,28 @@ flowchart TD
 - [x] Used a Mermaid flowchart for the journey map and the model-choice journey (both validated with Mermaid CLI)
 - [x] Identified pain points and opportunities directly from observed evidence
 - [x] Preserved existing document sections (architecture §1–§13, detailed design §14–§24) and appended only
+- [x] Updated for the Streamlit UI path (J2/J3/J8; Part V §45–48) and its verification evidence
 
 ---
 
 # Part IV — Test and Verification Tooling Inventory (journey coverage)
 
-- **Date:** 2026-12-26 (revision HEAD `9b23b21`; current tree re-verified this session)
-- **Method:** `jeff-explore-code-skill` — inventory of every test/verification component in the repository, mapped to the user journeys in Part III (J1–J7)
-- **Current-tree re-check:** `uv run pytest -q` → **41 passed** (7.71 s, 1 `langchain-community` deprecation warning); `probes/01_model_check.py` → `RESULT: chat=PASS tool_call=PASS` (44.7 s); `probes/02_toolkit_probe.py --headless` → `PROBE RESULT: PASS`; orphan browser/driver processes → **0**.
+- **Date:** 2026-12-26 (revision HEAD `50f6cc7`, includes the Streamlit UI — see Part V)
+- **Method:** `jeff-explore-code-skill` — inventory of every test/verification component in the repository, mapped to the user journeys in Part III (J1–J8, including the Streamlit UI path from Part V)
+- **Current-tree re-check (post-UI):** `uv run pytest -q` → **47 passed** (6.60 s, 1 `langchain-community` deprecation warning); `probes/01_model_check.py` → `RESULT: chat=PASS tool_call=PASS` (44.7 s); `probes/02_toolkit_probe.py --headless` → `PROBE RESULT: PASS`; Streamlit UI smoke → health ok, Playwright UI checks passed (Part V §47); orphan browser/driver processes → **0**.
 
 ## 35. Verification stack at a glance
 
 ```mermaid
 flowchart TB
-    subgraph L1["L1 Offline unit tests - pytest (41)"]
+    subgraph L1["L1 Offline unit tests - pytest (47)"]
         T1["test_prompts.py - 10"]
         T2["test_result_parser.py - 9"]
         T3["test_tools.py - 8"]
         T4["test_agent.py - 5"]
         T5["test_cli.py - 5"]
         T6["test_config.py - 4"]
+        T7["test_logview.py - 6"]
     end
     subgraph L2["L2 Component probes"]
         P1["probes/01_model_check.py<br/>chat + toy tool call"]
@@ -870,7 +884,7 @@ flowchart TB
 
 | Layer | Tooling | Runs against | Speed | Automated by pytest? |
 |---|---|---|---|---|
-| L1 Unit | pytest 9.2.0, pytest-asyncio 1.5.0 (`pyproject.toml:14-24`) | Pure Python, no model/browser | ~8 s (41 tests) | Yes |
+| L1 Unit | pytest 9.2.0, pytest-asyncio 1.5.0 (`pyproject.toml:14-24`) | Pure Python, no model/browser | ~8 s (47 tests) | Yes |
 | L2 Probe | standalone Python scripts (`probes/`) | Ollama model / real Chromium + saucedemo | 10–45 s | No (manual command) |
 | L3 Scenario acceptance | CLI + qwen3:4b + Chromium | Live saucedemo.com | 143–477 s per scenario | No (manual run + gate report) |
 | L4 Evidence | `runs/*.log`, gate reports, this document | Run artefacts and docs | — | No (reviewed manually) |
@@ -887,6 +901,7 @@ Runner configuration: `pyproject.toml:21-24` — `testpaths = ["tests"]`, `pytho
 | `tests/test_agent.py` | 5 | `SingleToolCallMiddleware`: trims multiple tool calls to the first, leaves single call untouched, leaves final answer untouched, empty state; final-message reset assertion | `test_trims_multiple_tool_calls_to_first` |
 | `tests/test_cli.py` | 5 | Exit-code mapping 0/1/2; task resolution (scenario file, positional, missing→ValueError); CLI overrides for empty/headless/timeout/model/ reasoning | `test_exit_codes`, `test_make_settings_overrides` |
 | `tests/test_config.py` | 4 | Default values, `from_env()` defaults equality, env overrides (all vars), frozen dataclass | `test_from_env_overrides`, `test_settings_is_frozen` |
+| `tests/test_logview.py` | 6 | Log parsing and verification checks: timestamped steps/results/assistant, missing RESULT + multiline error, step without result, footer FAIL, legacy unprefixed format | `test_legacy_log_without_timestamps`, `test_verification_checks_all_pass` |
 
 **What L1 cannot prove:** anything requiring a model, a browser, the live site, or the `run_task` orchestration loop (§24, §42).
 
@@ -962,12 +977,13 @@ Runner configuration: `pyproject.toml:21-24` — `testpaths = ["tests"]`, `pytho
 
 | Journey (Part III) | Verification components | Automated today? | Evidence | Coverage gaps |
 |---|---|---|---|---|
-| J1 First-time setup | `probes/01_model_check.py`, `probes/02_toolkit_probe.py`, `pytest` | Partly (unit tests local; probes manual) | Today: probe 01 PASS, probe 02 PASS, 41 tests pass | No script checks Ollama service / Chromium cache before running; no `uv sync` smoke script |
-| J2 Run a prepared scenario | S1–S3 scenarios, exit-code tests, run logs, gate reports | Partly (unit tests for CLI helpers; scenario runs manual) | `docs/gate-report-g4.md:9-14`, `docs/gate-report-g5.md:9-13` | Scenario runs are not in pytest or CI; no automated assertion that scenario PASS is grounded in log evidence |
-| J3 Diagnose and recover | `tests/test_cli.py::test_exit_codes`, `tests/test_result_parser.py`; manual timeout/recursion/missing/crash checks | Partly | `docs/gate-report-g4.md:32-45`, `docs/gate-report-g5.md:17-24`, logs `085403Z`, `091644Z`, `095237Z`, `100537Z` | No pytest test for `run_task` timeout/cleanup or invalid env vars; orphan check manual |
+| J1 First-time setup | `probes/01_model_check.py`, `probes/02_toolkit_probe.py`, `pytest` | Partly (unit tests local; probes manual) | Today: probe 01 PASS, probe 02 PASS, 47 tests pass | No script checks Ollama service / Chromium cache before running; no `uv sync` smoke script |
+| J2 Run a prepared scenario | S1–S3 scenarios, exit-code tests, run logs, gate reports; Streamlit **Run journey** tab (`ui/app.py`) | Partly (unit tests for CLI helpers; scenario runs manual; UI smoke manual) | `docs/gate-report-g4.md:9-14`, `docs/gate-report-g5.md:9-13`, Part V §47 | Scenario runs are not in pytest or CI; no automated assertion that scenario PASS is grounded in log evidence |
+| J3 Diagnose and recover | `tests/test_cli.py::test_exit_codes`, `tests/test_result_parser.py`, `tests/test_logview.py`; UI **Verify a run** tab; manual timeout/recursion/missing/crash checks | Partly | `docs/gate-report-g4.md:32-45`, `docs/gate-report-g5.md:17-24`, logs `085403Z`, `091644Z`, `095237Z`, `100537Z`, Part V §47 | No pytest test for `run_task` timeout/cleanup or invalid env vars; orphan check manual |
 | J4 Author/tune a scenario | `tests/test_prompts.py` (contract), scenario files, gate-report workflow | No (authoring is manual) | `docs/gate-report-g5.md:17-23` (tuning loop) | No scenario linter (goal must request RESULT, no credentials), secret scan manual |
 | J5 Choose model/speed | `probes/01_model_check.py --reasoning`, g5 speed table, `tests/test_config.py` | No benchmark harness | `README.md:119-132`, `docs/gate-report-g5.md:26-45` | Speed/VRAM measurements are manual; no regression benchmark |
-| J6 Maintain/extend | `pytest` (41), probes, S1–S3 reruns, docs checks | Partly | Today: 41 tests, probes PASS | No CI/pre-commit; Mermaid CLI validation is ad hoc (`/tmp/mmdcheck`, not in repo) |
+| J6 Maintain/extend | `pytest` (47), probes, S1–S3 reruns, docs checks | Partly | Today: 47 tests, probes PASS | No CI/pre-commit; Mermaid CLI validation is ad hoc (`/tmp/mmdcheck`, not in repo) |
+| J8 UI run and verify (Part V) | `ui/app.py`, `src/logview.py`, `tests/test_logview.py`, Playwright UI smoke | Partly (parser unit-tested; UI smoke manual) | Part V §47 | UI smoke not committed as a pytest test; no start/cancel UI test |
 | J7 Scripted baseline / CI | `tests/` only (unit) | No | `README.md:30` (G-6 not started) | Entire Phase 6 unimplemented |
 
 ## 42. Verification gaps and recommendations
@@ -986,20 +1002,22 @@ Runner configuration: `pyproject.toml:21-24` — `testpaths = ["tests"]`, `pytho
 
 | Step | Command | Observed result |
 |---|---|---|
-| Unit tests | `uv run pytest -q` | `41 passed, 1 warning in 7.71s` (wall 20.3 s) |
+| Unit tests | `uv run pytest -q` | `47 passed, 1 warning in 6.60s` |
+| Log-view tests | `uv run pytest -q tests/test_logview.py` | 6 passed (included in the 47) |
 | Model probe | `uv run python probes/01_model_check.py` | `RESULT: chat=PASS tool_call=PASS` (44.7 s) |
 | Browser probe | `uv run python probes/02_toolkit_probe.py --headless` | `PROBE RESULT: PASS` (9 tools, `za`/`az` sort) |
+| Streamlit UI | `uv run streamlit run ui/app.py` (or `--server.headless true --server.port 8765`) | health ok ≈12 s; Playwright UI smoke passed (Part V §47) |
 | Scenario S1 | `uv run python -m src.cli --scenario scenarios/login_demo.md [--headless]` | PASS 143.4–207.4 s headed / 264.3 s headless |
 | Scenario S2 | `uv run python -m src.cli --scenario scenarios/sort_order.md` | PASS 477.3 s, 14 calls |
 | Scenario S3 | `uv run python -m src.cli --scenario scenarios/cart_count.md` | PASS 303.0 s, 11 calls |
 | Orphan check | `ps -eo args \| grep -E '[c]hrome-linux64\|[p]laywright/driver' \| wc -l` | `0` |
 | Secrets scan | `rg -n 'secret_sauce\|standard_user' src/ scenarios/ tests/` | none |
-| Docs diagrams | `mmdc` on every fenced `mermaid` block | all 9 blocks render to SVG |
+| Docs diagrams | `mmdc` on every fenced `mermaid` block | all 17 blocks across README and docs render to SVG |
 
 ## 44. Tooling-inventory evidence checklist (jeff-explore-code-skill)
 
-- [x] Located every test/verification entry point: pytest files (41 tests), 2 probes, 4 scenario files, 4 gate reports, run logs, doc checks
-- [x] Mapped each component to the user journeys J1–J7 (§41)
+- [x] Located every test/verification entry point: pytest files (47 tests), 2 probes, 4 scenario files, 4 gate reports, run logs, doc checks, Streamlit UI (`ui/app.py`)
+- [x] Mapped each component to the user journeys J1–J8 (§41, including the Streamlit UI path from Part V)
 - [x] Re-ran L1 (pytest) and L2 (probes 01/02) against the current tree and recorded outputs (§43)
 - [x] Cited source, test, doc, and gate-report line references
 - [x] Distinguished automated vs manual vs missing verification; marked the inferred invalid-env path
