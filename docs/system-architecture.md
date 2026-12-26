@@ -625,3 +625,203 @@ with `MULTILINE | IGNORECASE`. `parse_result` (`src/agent.py:39-45`) returns the
 - [x] Inspected installed dependencies for upstream behaviour (`aget_current_page`, `get_elements` filtering, `ClickTool` timeout handling, `NavigateTool` scheme validation)
 - [x] Separated evidence from inference (invalid-env path marked *inference*)
 - [x] Documented failure taxonomy, concurrency model, extension points, and coverage gaps
+
+---
+
+# Part III — User Journeys (deep dive)
+
+- **Date:** 2026-12-26 (revision HEAD `f9cd7d8`)
+- **Method:** `jeff-explore-code-skill` (user-journey mode) — README commands (`README.md:39-63`), scenario goals (`scenarios/*.md`), CLI/entry code (`src/cli.py`, `src/agent.py`), gate reports (`docs/gate-report-g3.md`, `-g4.md`, `-g5.md`), and run logs (`runs/*.log`)
+- **Definition:** a user journey here is an actor-level path through documented entry points, the artefacts produced, the signals that tell the user it worked, and the recovery paths when it did not. Statements cite repository evidence; unexercised steps are marked *inference*.
+
+## 25. Actors and journey map
+
+| Actor | Goal | Main touchpoints |
+|---|---|---|
+| A1 Test engineer / developer | Run one natural-language UI check and trust its verdict | `README.md:39-63`, `src/cli.py`, `runs/*.log` |
+| A2 Test author | Add or tighten a scenario goal | `scenarios/*.md`, `docs/gate-report-g5.md` |
+| A3 Maintainer | Extend tools, prompt, or tests without breaking scenarios | `src/tools.py`, `src/prompts.py`, `tests/`, `probes/` |
+| A4 CI operator (optional, not implemented) | Run checks headless in automation | `--headless`, README G-6 “Not started” (`README.md:30`) |
+
+```mermaid
+flowchart TD
+    A["Clone repository"] --> B["uv sync (README L42)"]
+    B --> C["ollama pull qwen3:4b (README L43)"]
+    C --> D["Run health probes (README L46-47)"]
+    D --> E["Choose a scenario in scenarios/*.md"]
+    E --> F["Run uv run python -m src.cli --scenario FILE (README L50-52)"]
+    F --> G["runs/UTC-timestamp.log plus streamed stdout"]
+    G --> H{"Exit code"}
+    H -->|0 PASS| I["Spot-check log evidence"]
+    H -->|1 FAIL| J["Read log, tighten scenario or prompt, rerun"]
+    H -->|2 timeout or error or MISSING| K["Read log footer, adjust timeout, scenario, or model, rerun"]
+    I --> L{"3 headed plus 1 headless PASS?"}
+    L -->|no| E
+    J --> E
+    K --> E
+    L -->|yes| M["Record result in a gate report"]
+```
+
+| Journey | Actor | Trigger / command | Artefact produced | Success signal |
+|---|---|---|---|---|
+| J1 First-time setup | A1 | `uv sync`, `ollama pull qwen3:4b`, probes, `pytest` (`README.md:42-58`) | `.venv/`, Ollama model | Probes PASS, 41 tests pass |
+| J2 Run a scenario | A1 | `uv run python -m src.cli --scenario scenarios/login_demo.md` (`README.md:50`) | `runs/<UTC>.log`, summary block | Exit 0 + `RESULT: PASS` |
+| J3 Diagnose outcome | A1 | Read summary + log footer | — | Exit code and log error understood; recovery chosen |
+| J4 Author a scenario | A2 | New `scenarios/<name>.md` | Scenario file (+ optional gate report) | Grounded PASS on the new goal |
+| J5 Choose model / speed | A1 | `--model`, `--reasoning`, env vars (`README.md:71-83`) | Model choice recorded in log header | Suitable speed/reliability trade-off |
+| J6 Extend the agent | A3 | Edit `src/tools.py`, `src/prompts.py`, tests, probes | Code + tests + gate report | `pytest`, probes, S1–S3 regression PASS |
+| J7 Scripted baseline / CI | A4 | Not implemented (Phase 6) | — | — |
+
+## 26. J1 — First-time setup and health check
+
+| Step | User action | Evidence / code path | Signal |
+|---|---|---|---|
+| 1 | Clone the repository, enter the project directory | `README.md:1-9` | Working copy |
+| 2 | `uv sync` | `README.md:42`; `.python-version` pins 3.14; `pyproject.toml` pins dependencies | `.venv` created, imports available |
+| 3 | `ollama pull qwen3:4b` | `README.md:43`; model registered in Ollama | 2.5 GB model listed |
+| 4 | `uv run python probes/01_model_check.py` | `probes/01_model_check.py`; `ChatOllama` chat + toy tool call | `RESULT: chat=PASS tool_call=PASS` |
+| 5 | `uv run python probes/02_toolkit_probe.py` | `probes/02_toolkit_probe.py:44-111` (opens Chromium, 9 tools, login, sort, close) | `PROBE RESULT: PASS`, 0 orphan processes |
+| 6 | `uv run pytest -q` | `tests/` (41 tests) | `41 passed` |
+| 7 | Optional environment checks | `README.md:32-37` (WSLg `DISPLAY=:0`, Chromium v1260, Ollama at `:11434`) | Prerequisites met |
+
+**Failure branches and recovery:**
+
+- **Ollama unreachable** — `ChatOllama` connection error during probe 01 or a run (*inference* from code path; not in run logs) → start Ollama, re-run probe 01.
+- **Chromium not installed** — `open_browser` raises (`src/browser.py:29-34`); probe prints traceback and `PROBE RESULT: FAIL` (`probes/02_toolkit_probe.py:114-121`) → install matching Chromium via Playwright.
+- **Probe 02 fails on selectors or ordering** — assert failure in probe (`probes/02_toolkit_probe.py:44-111`) → inspect the printed `[tool_result]` lines; the probe is LLM-free, so failures are environmental.
+- **Tests fail after an edit** — `pytest` points at the broken unit (see §24 coverage map).
+
+## 27. J2 — Primary journey: run a prepared scenario
+
+Command: `uv run python -m src.cli --scenario scenarios/login_demo.md` (`README.md:50`), optionally `--headless`, `--timeout`, `--model`, `--reasoning` (`README.md:82-83`).
+
+| # | User-visible step | System behaviour (evidence) |
+|---|---|---|
+| 1 | Command starts | `src/cli.py:66-75`: parse args → `resolve_task` reads scenario (`cli.py:34-39`) → `Settings.from_env()` + flag overrides (`cli.py:45-56`) → `asyncio.run(run_task(...))` |
+| 2 | Log header appears on stdout | `src/agent.py:114-119, 152-159`: `runs/<UTC>.log` opened; `# task`, `# model`, `# started_at_utc` lines printed with `[+SS.Ss]` prefix |
+| 3 | A Chromium window opens (headed) or not (headless) | `src/agent.py:162` → `src/browser.py:27-35`; `open_browser(headless)` starts Playwright and launches Chromium |
+| 4 | Long pause before the first action | `qwen3:4b` thinking (observed: 48.1 s to first `navigate_browser` in `docs/gate-report-g3.md:17`; up to 127 s in another run, §24) |
+| 5 | Page navigates, inputs fill, button clicks visibly | Tools are built (`src/agent.py:163`, `src/tools.py:223-255`) and called one at a time by the middleware (`src/agent.py:66-84`); each line is logged as `[tool_call]` / `[tool_result]` |
+| 6 | Final answer line appears | Last assistant message without tool calls is parsed (`src/agent.py:185-194, 222`, `parse_result` at `39-45`) |
+| 7 | Browser closes, summary prints, process exits | `finally: close_browser` (`src/agent.py:215-217`); footer `# duration_s`, `# tool_calls`, `# result`; `=== SUMMARY ===` block (`src/cli.py:76-83`); exit 0 PASS / 1 FAIL / 2 error |
+
+**Perceived timeline of the documented S1 pass** (`docs/gate-report-g3.md:15-25`, log `runs/20261226T083235Z.log`):
+
+| Elapsed | What the user sees |
+|---|---|
+| +48.1 s | `navigate_browser https://www.saucedemo.com/` → status 200 |
+| +60.5 s | `get_elements input` → `user-name`, `password`, `login-button` |
+| +70.5 s | `extract_text` → demo account text on the page |
+| +82.1 s | `fill_element #user-name` → Filled |
+| +88.5 s | `fill_element #password` → Filled |
+| +97.0 s | `click_element #login-button` → Clicked |
+| +139.2 s | `current_webpage` → `…/inventory.html` |
+| +142.2 s | assistant: `RESULT: PASS` |
+| +143.4 s | `# duration_s: 143.4`, `# tool_calls: 7`, exit 0 |
+
+**Expected durations and outcomes for prepared scenarios** (`docs/gate-report-g4.md:9-14`, `docs/gate-report-g5.md:9-13`, `README.md:124-132`):
+
+| Scenario | Mode | Duration | Tool calls | Verdict |
+|---|---|---|---|---|
+| S1 `login_demo` | headed | 143.4–207.4 s | 7 | PASS |
+| S1 `login_demo` | headless | 264.3 s | 7 | PASS |
+| S2 `sort_order` | headed | 477.3 s | 14 | PASS |
+| S3 `cart_count` | headed | 303.0 s | 11 | PASS |
+| Any scenario | any | 600 s (default) | — | timeout → exit 2 |
+
+**Trust step in the journey:** after exit 0 the user is expected to spot-check the log evidence, because an earlier S3 run printed `RESULT: PASS` without ever opening the cart page (`docs/gate-report-g5.md:21`). The passing S3 log shows the cart page with `$29.99` and `$9.99` (`docs/gate-report-g5.md:12`).
+
+## 28. J3 — Diagnose outcomes and recovery journeys
+
+| What the user sees | Exit | Likely meaning | Recovery (evidence) |
+|---|---|---|---|
+| Summary `result: RESULT: PASS` | 0 | Verdict line found and PASS | Spot-check log evidence; repeat 3 headed + 1 headless before trusting (`README.md:146-147`, `docs/gate-report-g4.md:9-14`) |
+| Summary `result: RESULT: FAIL` | 1 | Verdict line found and FAIL | Read log: real defect or wrong turn. Example: model typed `standard` from memory → login stayed on page (`docs/gate-report-g4.md:20-28`) → tighten scenario/prompt, rerun |
+| `error: timeout after Ns`, `# result: MISSING` | 2 | Timeout fired, verdict never reached | Raise `--timeout`, trim the goal, check GPU/VRAM (`README.md:148-150`); observed at `--timeout 3` (`docs/gate-report-g4.md:38`) |
+| `error: GraphRecursionError: Recursion limit of N reached` | 2 | Too many graph steps / model loop | Simplify goal, raise `AGENT_RECURSION_LIMIT` (default 60, `src/config.py:15`); observed at limit 25 (`docs/gate-report-g5.md:19`) |
+| `result: MISSING` with no timeout | 2 | Final assistant message lacked an exact RESULT line | Use the default model; check the log's last assistant text; observed with a 3B model that stopped after one tool call (`runs/20261226T095237Z.log`) |
+| `error: Error: Page.click: Unexpected token…` | 2 | Malformed CSS selector raised by Playwright | Re-run with the default model; observed in a `qwen3:1.7b` trial (`runs/20261226T100537Z.log`) |
+| `[tool_result] … Unable to click/fill/select …` | 0/1 | Tool-level timeout returned as a string (not a crash) | Model can retry; check whether the selector matched the observed markup (`src/tools.py:125-128, 139-144, 217-220`) |
+| Run finished but a Chromium process lingers | — | Should not happen | Check `ps -eo args \| grep -E '[c]hrome-linux64\|[p]laywright/driver' \| wc -l` → expected 0 (`docs/gate-report-g4.md:45`) |
+
+**Diagnosis checklist for the user:** open the newest log (`runs/` sorted by name/time), read the `# task`, `# model`, `# error` and `# result` lines, then the `[tool_call]`/`[tool_result]` pairs, and confirm the verdict with the tool outputs that justify it. The log lines carry `[+SS.Ss]` elapsed timestamps (`src/agent.py:129-130`), so the slow step is identifiable.
+
+## 29. J4 — Author or tune a scenario
+
+| Step | Action | Evidence |
+|---|---|---|
+| 1 | Create `scenarios/<name>.md` containing a plain-language goal | `scenarios/login_demo.md`, `sort_order.md`, `cart_count.md` |
+| 2 | End with the verdict instruction: “Report RESULT: PASS or RESULT: FAIL.” | All three active scenarios; parser contract (§20) |
+| 3 | Do not write credentials in the scenario | Demo account is read from the page (`README.md:155-156`); `rg 'secret_sauce\|standard_user' scenarios/` → none |
+| 4 | Keep the goal to roughly 6–7 tool calls | S4 exclusion: checkout needs ≈10–15 calls vs S2 14 calls = 477 s, S3 11 calls = 303 s (`docs/gate-report-g5.md:49-53`) |
+| 5 | If the goal requires visiting another page, name the semantic target (for example “the shopping-cart link with data-test shopping-cart-link”) | S3 needed this hint after the agent clicked the burger menu and hit a 404 on `/cart` (`docs/gate-report-g5.md:22`) |
+| 6 | Run headed first | `README.md:49-52` |
+| 7 | Inspect the log, then run `--headless` | `README.md:49, 61-63`; S1 headless evidence `docs/gate-report-g4.md:14` |
+| 8 | Record result in a gate report | `docs/gate-report-g3.md`, `-g4.md`, `-g5.md` |
+
+**Tuning loop (evidence from S2/S3):** guessed selector/value → prompt rule or tool-default change → rerun. Examples: `select_option value "name-asc"` guessed → option-value rule (`docs/gate-report-g5.md:19`); ungrounded cart PASS → link-inspection and observed-evidence rules (`docs/gate-report-g5.md:21`).
+
+## 30. J5 — Choose model and speed mode
+
+```mermaid
+flowchart TD
+    A["Need a UI check"] --> B{"Short, simple scenario?"}
+    B -->|yes| C["Default qwen3:4b, or --model qwen2.5:7b for speed"]
+    B -->|no| D["Use qwen3:4b default and keep the goal to about 6 steps"]
+    C --> E["Run headed and inspect the log"]
+    D --> E
+    E --> F{"Verdict supported by log evidence?"}
+    F -->|no| G["Tighten scenario or prompt, or switch back to qwen3:4b"]
+    F -->|yes| H{"3 headed plus 1 headless PASS?"}
+    H -->|no| E
+    H -->|yes| I["Trusted exploratory check, still not a release gate"]
+    G --> E
+```
+
+| Decision | Options | Evidence |
+|---|---|---|
+| Model | default `qwen3:4b`; fast opt-in `--model qwen2.5:7b` for simple scenarios only | `README.md:121-132`; `qwen2.5:7b` S1 56 s but S2 failed (`docs/gate-report-g5.md:26-45`) |
+| Thinking mode | keep default; avoid `--reasoning off` (slower, leaks reasoning) | `README.md:128`; `src/agent.py:87-99` |
+| Headed vs headless | headed while developing/debugging; headless for CI-style runs | S1 headed 143–207 s vs headless 264 s (`docs/gate-report-g4.md:11-14`) |
+| Timeout | default 600 s; lower for quick probes or raise for slow scenarios | `src/config.py:13`; timeout evidence `docs/gate-report-g4.md:38` |
+| GPU pressure | default `num_ctx` 8192, lower to 4096 if another GPU consumer appears | `README.md:148-150`; `src/config.py:11` |
+| Host restriction | set `AGENT_ALLOWED_HOSTS` for anything beyond the demo | `README.md:79`; allowlist proof `docs/gate-report-g4.md:47-58` |
+
+## 31. J6 — Maintainer journey: extend the system safely
+
+| Change | Steps | Verification |
+|---|---|---|
+| New tool | Subclass `BaseBrowserTool`, define input schema, implement `_run` and `_arun`, add name to `EXPECTED_TOOL_NAMES`, append in `build_tools` (`src/tools.py:33-43, 223-255`), add schema/identity test | `tests/test_tools.py`; add a probe step in `probes/02_toolkit_probe.py`; run probe + scenarios |
+| Prompt rule | Edit `SYSTEM_PROMPT` (`src/prompts.py:3-17`) | `tests/test_prompts.py` (10 substring tests); rerun S1–S3 |
+| Model default | Change `DEFAULT_MODEL` (`src/config.py:8`) or override `OLLAMA_MODEL` | `tests/test_config.py`; re-measure S1 duration and VRAM |
+| Retire `langchain-community` | Reimplement the 7 upstream tool names in `src/tools.py`; `build_tools` name check stays | `tests/test_tools.py`; probe 02; scenario runs |
+| Docs | Update `README.md`, this file, and a gate report | Re-run the Mermaid validation and local-reference checks used for this document |
+
+## 32. J7 — Optional future journey: scripted baseline and CI (not implemented)
+
+`README.md:30` lists G-6 as “Not started (optional)”, and `README.md:138-140` bars the agent from release gates. The remaining planned journey (`docs/implementation-plan.md` Phase 6) is: write a ~15-line scripted Playwright login test, record the agent-vs-script timing trade-off, and only after 3 consecutive headless passes wrap S1 in CI. None of these steps exist in code yet — this section is a plan, not current behaviour.
+
+## 33. Pain points and opportunities observed on the journeys
+
+| Pain point | Evidence | Journey impact | Opportunity |
+|---|---|---|---|
+| Long wait before first action (48–127 s) | `docs/gate-report-g3.md:17`; run `runs/20261226T095340Z.log` (+127.2 s) | User watches an idle terminal | Accept for qwen3:4b; use `qwen2.5:7b` for simple goals; more model benchmarking |
+| S2 takes 477 s and S3 303 s | `docs/gate-report-g5.md:11-12` | Near the 600 s timeout, slow feedback | Split goals into smaller checks; trimmed prompts |
+| Model can report ungrounded PASS | `docs/gate-report-g5.md:21` (S3 pass without cart page) | User must manually verify each verdict | Evidence-check step in the workflow; future verdict validation |
+| Verdict rationale often omitted | `README.md:153-154` | Harder to see why it judged PASS | Prompt already asks for one sentence; parser does not require it |
+| Headless is slower than headed (264 s vs 143–207 s) | `docs/gate-report-g4.md:11-14` | CI-style runs take longer | Profile per-step timing in logs |
+| Thinking text is not logged (empty chunks) | §18.3; probe observation | User sees pauses without explanation | Expose `reasoning_content` if the model runtime provides it |
+| Scenario hints sometimes needed (S3 cart link) | `docs/gate-report-g5.md:22` | Trade-off between declarative goals and reliability | Keep hints semantic (data-test/text), not positional selectors |
+| Exit 2 covers timeout, error, and MISSING | `src/cli.py:59-63` | User must read the summary/log to distinguish | Parse `error:` line in summary already printed |
+| Thin VRAM margin (~440–490 MiB free) | `README.md:148-150` | Another GPU consumer can trigger CPU spill | Lower `AGENT_NUM_CTX`; stop other GPU workloads |
+| No CI or scripted baseline yet | `README.md:30` | The journey stays local and manual | Phase 6 (optional) |
+
+## 34. User-journey evidence checklist (jeff-explore-code-skill)
+
+- [x] Traced the primary journey from README commands through CLI, agent, tools, browser, log, and exit code (`README.md:39-63`, `src/cli.py:66-83`, `src/agent.py:112-238`)
+- [x] Mapped every documented command to its code path and artefact
+- [x] Grounded timings and outcomes in gate reports and run logs (`docs/gate-report-g3.md:15-25`, `-g4.md:9-14`, `-g5.md:9-24`)
+- [x] Documented failure and recovery branches with evidence; unexercised paths marked *inference*
+- [x] Used a Mermaid flowchart for the journey map and the model-choice journey (both validated with Mermaid CLI)
+- [x] Identified pain points and opportunities directly from observed evidence
+- [x] Preserved existing document sections (architecture §1–§13, detailed design §14–§24) and appended only
