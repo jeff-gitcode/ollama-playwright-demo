@@ -65,7 +65,9 @@ class SurfaceResult:
     screenshot: str | None = None
 
 
-def run_recorded_journey(out_dir: Path, headless: bool = True) -> JourneyRecord:
+def run_recorded_journey(
+    out_dir: Path, headless: bool = True, step_pause_s: float = 0.0
+) -> JourneyRecord:
     """Execute UJ-001…UJ-004 with assertions inside a recorded Chromium context."""
     out_dir = Path(out_dir)
     shots = out_dir / "screenshots"
@@ -108,6 +110,8 @@ def run_recorded_journey(out_dir: Path, headless: bool = True) -> JourneyRecord:
                 )
             )
             print(f"[journey +{t0 - started:5.1f}s] {name}: {detail}")
+            if step_pause_s > 0:
+                page.wait_for_timeout(int(step_pause_s * 1000))
 
         login = LoginPage(page)
         inventory = InventoryPage(page)
@@ -250,22 +254,34 @@ def _http_ok(url: str, timeout: float = 2.0) -> bool:
 class _Service:
     """Background process for a local evidence dashboard."""
 
-    def __init__(self, name: str, url: str, cmd: list[str], health_url: str) -> None:
+    def __init__(
+        self,
+        name: str,
+        url: str,
+        cmd: list[str],
+        health_url: str,
+        env: dict[str, str] | None = None,
+    ) -> None:
         self.name = name
         self.url = url
         self.cmd = cmd
         self.health_url = health_url
+        self.env = env
         self.proc: subprocess.Popen | None = None
 
     def ensure(self, timeout_s: float = 90.0) -> bool:
         if _http_ok(self.health_url):
             return True
+        env = os.environ.copy()
+        if self.env:
+            env.update(self.env)
         self.proc = subprocess.Popen(
             self.cmd,
             cwd=str(ROOT),
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             start_new_session=True,
+            env=env,
         )
         deadline = time.monotonic() + timeout_s
         while time.monotonic() < deadline:
@@ -338,10 +354,34 @@ def _surface_pages(page, url: str) -> str:
     return f"GitHub Pages Allure report loaded: {page.title()}"
 
 
+def _surface_actions(page, url: str) -> str:
+    page.goto(url, wait_until="domcontentloaded")
+    expect(page).to_have_title(re.compile(r"Actions|Workflow|GitHub"), timeout=25000)
+    page.wait_for_timeout(2000)
+    return "GitHub Actions workflow runs page loaded"
+
+
+def _dwell(page, seconds: float) -> None:
+    """Scroll through the page for the requested time so the video shows its content."""
+    if seconds <= 0:
+        return
+    end = time.monotonic() + seconds
+    direction = 1
+    while time.monotonic() < end:
+        page.mouse.wheel(0, 380 * direction)
+        remaining = end - time.monotonic()
+        page.wait_for_timeout(int(max(0.0, min(1.2, remaining)) * 1000))
+        if direction == 1 and page.evaluate("window.scrollY + window.innerHeight >= document.body.scrollHeight - 4"):
+            page.mouse.wheel(0, -100000)
+        elif direction == -1:
+            direction = 1
+
+
 def record_evidence_tour(
     out_dir: Path,
     services: list[_Service] | None = None,
     headless: bool = True,
+    dwell_s: float = 0.0,
 ) -> tuple[list[SurfaceResult], str | None]:
     """Visit every live evidence surface in one recorded browser context."""
     out_dir = Path(out_dir)
@@ -361,6 +401,7 @@ def record_evidence_tour(
         ("prometheus", "http://127.0.0.1:9190/graph?g0.expr=journey_runs_total&g0.tab=0", _surface_prometheus),
         ("phoenix", "http://127.0.0.1:6006/", _surface_phoenix),
         ("github-pages", "https://jeff-gitcode.github.io/ollama-playwright-demo/", _surface_pages),
+        ("github-actions", "https://github.com/jeff-gitcode/ollama-playwright-demo/actions", _surface_actions),
     ]
     results: list[SurfaceResult] = []
     with sync_playwright() as pw:
@@ -378,6 +419,7 @@ def record_evidence_tour(
             try:
                 detail = handler(page, url)
                 page.screenshot(path=str(shot), animations="disabled")
+                _dwell(page, dwell_s)
                 res = SurfaceResult(
                     name=name,
                     url=url,
@@ -407,6 +449,134 @@ def record_evidence_tour(
         browser.close()
         video_path = Path(video.path())
     return results, str(video_path)
+
+
+def record_live_agent_journey(
+    out_dir: Path,
+    streamlit_url: str = "http://127.0.0.1:8511/",
+    scenario: str = "login_demo.md",
+    headless: bool = True,
+    poll_s: float = 4.0,
+    max_wait_s: float = 600.0,
+) -> tuple[dict, str]:
+    """Drive the Streamlit Run journey tab for a live LLM agent run and record it.
+
+    The Streamlit server must already be running (the orchestrator starts it with
+    PHOENIX_COLLECTOR_ENDPOINT so the agent subprocess exports traces to Phoenix).
+    """
+    out_dir = Path(out_dir)
+    shots = out_dir / "live-screenshots"
+    video_dir = out_dir / "live-video"
+    for d in (shots, video_dir):
+        d.mkdir(parents=True, exist_ok=True)
+    started = time.perf_counter()
+    screenshots: list[str] = []
+    body = ""
+    finished = False
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(headless=headless)
+        context = browser.new_context(
+            viewport={"width": 1280, "height": 720},
+            record_video_dir=str(video_dir),
+            record_video_size={"width": 1280, "height": 720},
+        )
+        page = context.new_page()
+        page.set_default_timeout(30000)
+        page.goto(streamlit_url, wait_until="domcontentloaded")
+        page.get_by_text("UI Journey Tester").first.wait_for(timeout=40000)
+        page.get_by_role("combobox").first.click()
+        page.get_by_role("option", name=scenario).click()
+        page.wait_for_timeout(800)
+        if not page.get_by_label("Headless browser").is_checked():
+            page.locator("label", has_text="Headless browser").click()
+        page.get_by_role("button", name="Run journey").click()
+        next_shot = time.perf_counter()
+        index = 0
+        while time.perf_counter() - started < max_wait_s:
+            try:
+                body = page.locator("body").inner_text(timeout=2500)
+            except Exception:
+                pass
+            elapsed = time.perf_counter() - started
+            if elapsed >= next_shot - started:
+                index += 1
+                shot = shots / f"live-{index:02d}.png"
+                try:
+                    page.screenshot(path=str(shot), animations="disabled")
+                    screenshots.append(str(shot))
+                except Exception:
+                    pass
+                next_shot = time.perf_counter() + 12.0
+            if "Journey finished" in body or "Latest run" in body:
+                finished = True
+                break
+            page.wait_for_timeout(int(poll_s * 1000))
+        page.wait_for_timeout(2500)
+        final_shot = shots / "live-final.png"
+        try:
+            page.screenshot(path=str(final_shot), animations="disabled")
+            screenshots.append(str(final_shot))
+        except Exception:
+            pass
+        duration = round(time.perf_counter() - started, 2)
+        video = page.video
+        context.close()
+        browser.close()
+        video_path = Path(video.path())
+    verdict = "UNKNOWN"
+    if "RESULT: PASS" in body:
+        verdict = "PASS"
+    elif "RESULT: FAIL" in body or "timeout after" in body:
+        verdict = "FAIL"
+    info = {
+        "scenario": scenario,
+        "streamlit_url": streamlit_url,
+        "finished": finished,
+        "verdict": verdict,
+        "duration_s": duration,
+        "video_path": str(video_path),
+        "screenshots": screenshots,
+        "ok": bool(finished and verdict == "PASS"),
+    }
+    (out_dir / "live-agent.json").write_text(json.dumps(info, indent=2), encoding="utf-8")
+    return info, str(video_path)
+
+
+def record_summary_dwell(
+    out_dir: Path, html_path: Path, seconds: float, headless: bool = True
+) -> str:
+    """Record a dwell clip scrolling through the summary evidence page."""
+    video_dir = out_dir / "summary-video"
+    video_dir.mkdir(parents=True, exist_ok=True)
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(headless=headless)
+        context = browser.new_context(
+            viewport={"width": 1280, "height": 720},
+            record_video_dir=str(video_dir),
+            record_video_size={"width": 1280, "height": 720},
+        )
+        page = context.new_page()
+        page.goto(Path(html_path).resolve().as_uri(), wait_until="domcontentloaded")
+        page.wait_for_timeout(1500)
+        _dwell(page, seconds)
+        video = page.video
+        context.close()
+        browser.close()
+        return str(Path(video.path()))
+
+
+def video_duration_s(path: str | Path) -> float:
+    ffprobe = shutil.which("ffprobe")
+    if not ffprobe or not Path(path).exists():
+        return 0.0
+    proc = subprocess.run(
+        [ffprobe, "-v", "error", "-show_entries", "format=duration", "-of", "json", str(path)],
+        capture_output=True, text=True,
+    )
+    try:
+        return float(json.loads(proc.stdout)["format"]["duration"])
+    except Exception:
+        return 0.0
 
 
 # --------------------------------------------------------------------------- #
@@ -527,12 +697,14 @@ def build_video_allure_result(
     video_ok: dict,
     manifest: dict,
     out_dir: Path,
+    live_agent: dict | None = None,
 ) -> dict:
     out_dir.mkdir(parents=True, exist_ok=True)
     started_ms = int(time.time() * 1000) - int(record.duration_s * 1000)
     # Verdict is driven by the journey + video verification; surface results are
     # recorded individually in the manifest and as parameters.
-    status = "passed" if (video_ok.get("ok") and all(s.result == "PASS" for s in record.steps)) else "failed"
+    live_ok = (not live_agent) or bool(live_agent.get("ok"))
+    status = "passed" if (video_ok.get("ok") and all(s.result == "PASS" for s in record.steps) and live_ok) else "failed"
 
     def _step_status(step: JourneyStep) -> str:
         return "passed" if step.result == "PASS" else "failed"
@@ -550,6 +722,36 @@ def build_video_allure_result(
         }
         for s in record.steps
     ]
+    cursor_ms = started_ms + int(record.duration_s * 1000)
+    if live_agent:
+        live_ms = int(live_agent.get("duration_s", 0) * 1000)
+        steps.append(
+            {
+                "name": f"Live LLM agent journey via Streamlit Run tab ({live_agent.get('scenario', '')})",
+                "status": "passed" if live_agent.get("ok") else "failed",
+                "stage": "finished",
+                "start": cursor_ms,
+                "stop": cursor_ms + live_ms,
+                "steps": [],
+                "attachments": [],
+                "parameters": [],
+            }
+        )
+        cursor_ms += live_ms
+    for surf in tour:
+        steps.append(
+            {
+                "name": f"Live evidence surface: {surf.name} — {surf.detail[:80]}",
+                "status": "passed" if surf.ok else "failed",
+                "stage": "finished",
+                "start": cursor_ms,
+                "stop": cursor_ms + 1000,
+                "steps": [],
+                "attachments": [],
+                "parameters": [],
+            }
+        )
+        cursor_ms += 1000
     attachments: list[dict] = []
     attach = _copy_attach(out_dir, video_path, "journey-evidence-video", "video/mp4", "journey-evidence-video.mp4")
     if attach:
@@ -560,6 +762,11 @@ def build_video_allure_result(
     for i, s in enumerate(record.steps, 1):
         if s.screenshot:
             attach = _copy_attach(out_dir, s.screenshot, f"step-{i:02d}-{s.name}.png", "image/png", f"step-{i:02d}.png")
+            if attach:
+                attachments.append(attach)
+    if live_agent:
+        for i, shot in enumerate(live_agent.get("screenshots", []), 1):
+            attach = _copy_attach(out_dir, shot, f"live-{i:02d}.png", "image/png", f"live-{i:02d}.png")
             if attach:
                 attachments.append(attach)
     for i, surf in enumerate(tour, 1):
@@ -593,6 +800,7 @@ def build_video_allure_result(
         "parameters": [
             {"name": "video_duration_s", "value": str(video_ok.get("duration_s", ""))},
             {"name": "surfaces_ok", "value": f"{sum(1 for s in tour if s.ok)}/{len(tour)}"},
+            {"name": "live_agent_ok", "value": str(bool(live_agent.get("ok"))) if live_agent else "skipped"},
             {"name": "video_ok", "value": str(bool(video_ok.get('ok')))},
         ],
     }

@@ -37,8 +37,9 @@ S3's first pytest run (473 s) ended `RESULT: MISSING`: the agent clicked a bare 
 
 | Evidence | Produced by | Verified |
 |---|---|---|
-| Combined journey + live-surfaces video (MP4 H.264 1280x720, 26.52 s, 355,045 bytes) | `scripts/journey_evidence_video.py` / `src/journey_video.py` | 7 journey steps PASS; ffprobe metadata; 3 non-blank distinct sampled frames |
-| Allure 3 report with video, trace, 14 screenshots and manifest attached | orchestrator + Allure CLI | `runs/journey-video/allure-report/index.html` (result status passed; HTTP 200) |
-| Playwright trace, screenshots, manifest | recorded journey (`context.tracing`, `page.screenshot`) | `runs/journey-video/journey-trace.zip` (1.7 MB), `screenshots/`, `tour-screenshots/`, `evidence-manifest.json` |
-| Live surfaces in the video tour | `record_evidence_tour` | Streamlit Verify, Gradio Verify, Allure local, Grafana, Prometheus, Phoenix, GitHub Pages — 7/7 OK |
+| Combined ≥10-minute video (MP4 H.264 1280x720, 639.16 s, 7,407,905 bytes) | `scripts/journey_evidence_video.py` / `src/journey_video.py` | 7 journey steps PASS; live LLM agent PASS (332.65 s); ffprobe metadata; 3 non-blank distinct sampled frames; minimum duration met |
+| Allure 3 report with video, trace, 43 screenshots and manifest attached | orchestrator + Allure CLI | `runs/journey-video/allure-report/index.html` (result passed; HTTP 200) |
+| Live agent chapter (Streamlit Run tab streaming) | `record_live_agent_journey` | `live-agent.json`: finished=true, verdict=PASS, 28 screenshots; Phoenix endpoint set |
+| Playwright trace, screenshots, manifest | recorded journey (`context.tracing`, `page.screenshot`) | `runs/journey-video/journey-trace.zip`, `screenshots/` (7), `tour-screenshots/` (8), `evidence-manifest.json` |
+| Live surfaces in the video tour (8) | `record_evidence_tour` | Streamlit Verify, Gradio Verify, Allure local, Grafana, Prometheus, Phoenix, GitHub Pages, GitHub Actions — 8/8 OK |
 | Recorded-video regression test | `tests/e2e/journeys/test_uj_006_journey_video.py` | passes in `uv run pytest -m e2e -q` (13 passed) |

@@ -227,10 +227,11 @@ uv run pytest -m e2e --alluredir=allure-results -q
   `docs/acceptance-criteria/UJ-*.md`, `docs/test-matrix/traceability.md`.
 - UJ-004 adds the checkout journey: `Item total == sum(item prices)` and `Total == Item total + Tax`
   (customer info required); UJ-005 checks the chosen sort order persists after adding a product.
-- Evidence video: `uv run python scripts/journey_evidence_video.py` records UJ-001…UJ-004
-  (7 steps), tours the live evidence surfaces (Streamlit, Gradio, Allure, Grafana, Prometheus,
-  Phoenix, GitHub Pages), verifies the video, and generates an Allure 3 report — see
-  [`docs/user-journey-video-evidence.md`](docs/user-journey-video-evidence.md).
+- Evidence video: `uv run python scripts/journey_evidence_video.py` records a **≥10-minute**
+  connected video — paced UJ-001…UJ-004 journey, a live LLM agent run streamed in the Streamlit
+  Run tab (Phoenix-traced), and a dwelled tour of 8 live surfaces (Streamlit, Gradio, Allure,
+  Grafana, Prometheus, Phoenix, GitHub Pages, GitHub Actions) — verifies it (duration, frames)
+  and generates an Allure 3 report. See [`docs/user-journey-video-evidence.md`](docs/user-journey-video-evidence.md).
 - Recorded-video e2e test: `tests/e2e/journeys/test_uj_006_journey_video.py` (UJ-006 evidence check).
 - Visual baselines (`tests/e2e/baselines/*.png`, Chromium only) are compared with Pillow;
   `UPDATE_BASELINES=1` re-records; mismatches write `runs/e2e/diff-*.png`.
