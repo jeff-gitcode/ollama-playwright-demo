@@ -17,7 +17,7 @@
 - No API keys or tokens are used. Optional Arize Phoenix runs locally.
 
 ## Downloads and sample data
-- No fixture files: scenario goals are in `scenarios/` (four Markdown files); visual baselines are in `tests/e2e/baselines/` (Chromium only).
+- No fixture files: scenario goals are in `scenarios/` (five Markdown files: four SauceDemo scenarios plus the minimal `example_domain.md` starter); visual baselines are in `tests/e2e/baselines/` (Chromium only).
 
 ## Preflight
 - [ ] Dependencies installed (`uv sync`)

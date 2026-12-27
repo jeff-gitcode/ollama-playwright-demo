@@ -50,6 +50,7 @@ Chapters, recorded in real Chromium contexts and concatenated into one video:
 | Manifest | `evidence-manifest.json` — commit, clips, verification, `live_agent`, 8 surfaces |
 | Allure 3 report | `allure-report/index.html` — result **passed**, with video, trace, screenshots, manifest attached |
 | Overview | `index.html` — video, chapters, journey steps, live-agent result, surface table, sampled frames |
+| README GIF highlight | `docs/assets/journey-evidence.gif` — **36.0 s**, 800×450, 12 fps, 192 colours, **2,031,928 bytes** (16 sampled windows) |
 
 ## Viewing the evidence
 
@@ -61,6 +62,22 @@ python3 -m http.server 8099 --bind 127.0.0.1
 #   http://127.0.0.1:8099/runs/journey-video/journey-evidence-video.mp4
 #   http://127.0.0.1:8099/runs/journey-video/allure-report/index.html
 ```
+
+## README GIF preview
+
+`docs/assets/journey-evidence.gif` is the 36-second highlight embedded in README
+(scripted journey, live agent `RESULT: PASS`, 8 evidence surfaces). Regenerate it after
+re-recording the video:
+
+```bash
+uv run python scripts/journey_evidence_gif.py   # defaults: recorded MP4 -> docs/assets/journey-evidence.gif
+```
+
+The script trims 16 windows from the recording, concatenates them, encodes at 800 px /
+12 fps with a 192-colour palette (`palettegen` + `paletteuse diff_mode=rectangle`), and
+samples each window midpoint with Pillow to confirm the frames are non-blank and distinct.
+See README "Regenerating or customizing the GIF" for options (`--segment`, `--width`,
+`--fps`, `--colors`, `--video`, `--out`).
 
 ## Verification rules applied (`jeff-playwright-e2e-skill`)
 
@@ -84,7 +101,7 @@ Re-verified: the Run-tab DOM shows the ticking heartbeat every second; the re-re
 
 ## Limits
 
-- The video is silent; the tour shows dashboards sequentially after the live agent run (the live chapter streams that run while it executes).
+- The recording has synthetic AAC voice narration and burned-in subtitles from edge-tts; the README GIF highlights are silent (GIF has no audio). The tour shows dashboards sequentially after the live agent run (the live chapter streams that run while it executes).
 - Grafana, Prometheus, Phoenix, the 8099 static server and the exporter must be running (Streamlit/Gradio are started and stopped by the orchestrator; `:8501` was occupied by another app, so Streamlit uses `:8511`).
 - The live agent chapter needs Ollama with `qwen3:4b` and takes ~2–4 minutes; `--no-live-agent` skips it, `--live-phoenix` adds Phoenix tracing (+~110 s). Voice narration uses edge-tts (network).
 - GitHub Pages shows the CI scripted E2E report, not the local export.

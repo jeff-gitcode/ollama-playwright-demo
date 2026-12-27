@@ -20,10 +20,10 @@
 ## Results
 | Step | Expected | Actual | Status | Evidence path |
 |---|---|---|---|---|
-| Unit suite | 53 passed, 16 deselected | 53 passed, 16 deselected (5.4–8.8 s) | PASS | `tests/` |
-| Scripted smoke | 4 passed | 4 passed, 65 deselected (11.55 s) | PASS | `tests/e2e/journeys/` |
-| Scripted full | 13 passed | 13 passed, 56 deselected (18.7–22.7 s) | PASS | `tests/e2e/`; `tests/e2e/baselines/` |
-| Cross-browser smoke | Chromium + Firefox 8 passed | 8 passed, 70 deselected (18.17 s) | PASS | `--browser chromium --browser firefox` |
+| Unit suite | 66 passed, 17 deselected | 66 passed, 17 deselected (7.5–8.6 s) | PASS | `tests/` |
+| Scripted smoke | 4 passed | 4 passed, 79 deselected (11.55 s) | PASS | `tests/e2e/journeys/` |
+| Scripted full | 13 passed | 13 passed, 70 deselected (18.7–22.7 s) | PASS | `tests/e2e/`; `tests/e2e/baselines/` |
+| Cross-browser smoke | Chromium + Firefox 8 passed | 8 passed, 87 deselected (18.17 s) | PASS | `--browser chromium --browser firefox` |
 | WebKit smoke | CI job `e2e-cross-browser` | Not run locally (host libraries unavailable without sudo) | NOT VERIFIED locally | `.github/workflows/verify.yml` |
 | LLM acceptance S1 | `RESULT: PASS` | 1 passed (200.79 s); run 194.2 s | PASS | `runs/` (gitignored); `docs/gate-report-g3.md`, `docs/gate-report-g4.md` |
 | LLM acceptance S2 | `RESULT: PASS` | 1 passed (241.34 s); run 232.7 s | PASS | `runs/` (gitignored); `docs/gate-report-g5.md` |

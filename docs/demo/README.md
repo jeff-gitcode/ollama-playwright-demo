@@ -10,7 +10,7 @@
 - **Problem:** Selector-bound UI scripts break on every DOM or class change, and small local models can misread a page when they are not guided and verified.
 - **Solution:** A local Ollama agent observes the page through Playwright tools one action at a time and ends each run with a strict `RESULT: PASS|FAIL` line; a deterministic `pytest-playwright` suite (UJ-001…UJ-005), traces and CI evidence dashboards back it up.
 - **Duration:** 45–60 minutes (scripted E2E smoke ~9–12 s; LLM acceptance S1 ~3–4 min).
-- **Success:** `uv run pytest -q` → 53 passed, 16 deselected; `uv run pytest -m "e2e and smoke" -q` → 4 passed; `uv run pytest -m e2e -q` → 13 passed; `uv run python scripts/verify.py --skip-model-probe` → all `[PASS]`; CI `verify` workflow green.
+- **Success:** `uv run pytest -q` → 66 passed, 17 deselected; `uv run pytest -m "e2e and smoke" -q` → 4 passed; `uv run pytest -m e2e -q` → 13 passed; `uv run python scripts/verify.py --skip-model-probe` → all `[PASS]`; CI `verify` workflow green.
 
 ## Quick start
 1. Read [Prerequisites](docs/02-prerequisites.md).

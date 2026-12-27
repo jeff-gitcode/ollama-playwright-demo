@@ -77,6 +77,7 @@ Test counts (41 → 53 → 67), prompt contracts, line numbers and statuses went
 5. Keep shared helpers pure and unit-tested (`logview`, `allure_export`, `metrics`, `telemetry`).
 6. Check `git status` and ignore rules after adding any binary/baseline asset.
 7. Assume the model will be wrong sometimes: design recovery paths and human spot-checks of evidence.
+8. Treat the README as a deliverable: write the general-purpose path first, and back every documented flow and visual with a verified, reproducible asset.
 
 ## 10. Quick checklist for future sessions
 
@@ -88,3 +89,89 @@ Test counts (41 → 53 → 67), prompt contracts, line numbers and statuses went
 - [ ] Record evidence (logs, traces, screenshots, Allure) and a requirement→test traceability matrix
 - [ ] Validate Markdown, Mermaid, refs, and counts in CI
 - [ ] Review git status for ignored/untracked assets before committing
+- [ ] Make the README work for a different app, not only the bundled demo (task/scenario, config, outputs, API, UIs, extension points)
+- [ ] Codify derived media (GIFs/previews) in a script; verify size, frame counts and sampled frames
+- [ ] Capture screenshots from live UI/dashboard surfaces; validate DOM text and image stats, crop, and optimize
+- [ ] Stop temporary servers by PID and verify ports after cleanup
+
+## 11. Session 2 — making the project usable and visible (2026-12-27)
+
+A follow-up session turned demo-centric docs into general-purpose documentation,
+published the 10-minute evidence video as a README GIF, and added screenshots for every
+UI/dashboard/tooling surface. What it taught:
+
+### 11.1 A demo README is not a product README
+
+The README explained the SauceDemo journeys and evidence pipeline, but not how to point
+the agent at another app. The new `Use it on your own web app (general purpose)` section
+covers the real user path: inline task vs plain-text scenario file, how to write a
+verifiable goal, the 9-tool capability table, configuration, exit codes/evidence, the
+Python API (`run_task` + `Settings`), the UI entry points, and extension points. A
+minimal non-SauceDemo starter (`scenarios/example_domain.md`) is verified through the
+CLI (69.1 s, 2 tool calls, PASS) and both UIs (Streamlit 77.6 s, Gradio 109.3 s, PASS).
+
+**Lesson:** document the generic path first (task → run → result → evidence → adapt) and
+present the bundled demo as an example of it; back each documented flow with one cheap,
+repeatable run against a non-demo target.
+
+### 11.2 Derived media must be scripted, sized and verified
+
+A full 10-minute GIF would be roughly 20 MB at README quality (a 36 s 640 px test was
+1.24 MB; linear scaling ×16.7). Instead `scripts/journey_evidence_gif.py` trims 16
+highlight windows (35.8 s total), concatenates them, and encodes 800×450 at 12 fps with
+a 192-colour shared palette (`palettegen stats_mode=diff`, `paletteuse
+dither=bayer:diff_mode=rectangle`). Direct encoding from the source produced 2.03 MB;
+a two-pass version through a crf-20 intermediate MP4 produced 2.31 MB — the simpler
+direct filter graph was also smaller. The script samples each window's midpoint with
+Pillow (non-blank via mean/stddev, distinct via MD5), and 13 unit tests cover segment
+parsing, filter construction, missing input, and a real ffmpeg smoke render from
+synthetic video.
+
+**Lesson:** make every derived/summary asset reproducible from its source with a
+checked-in script, verify it mechanically (size, frame count, sampled frames), and ship
+a highlight rather than a huge full-length GIF in a README.
+
+### 11.3 Screenshots are evidence too — capture live and validate mechanically
+
+Eleven README screenshots were captured from running surfaces: Streamlit Verify, Gradio
+Run + Verify, Playwright Trace Viewer, journey evidence overview, Allure result detail,
+Grafana, Prometheus, Phoenix, GitHub Pages Allure, and GitHub Actions. Reusing the
+evidence tour's wait conditions (`_surface_*` in `src/journey_video.py`) made capture
+reliable; each capture also logged the page title/body excerpt, and Pillow checked
+dimensions, mean, stddev and content bands. Practical pitfalls found:
+
+- Streamlit scrolls inside its own container: `full_page=True` at a 1000 px viewport
+  captured only 1000 px. Capture with a tall viewport (1500 px) and crop the excess
+  whitespace (1500 → 940 px).
+- Gradio scrolls the document, so `full_page=True` works (1867 px); crop the raw-log
+  block to keep the README image compact (1867 → 1425 px).
+- Wait for explicit DOM text (`RESULT: PASS`, `Verification checks`) plus a settle delay;
+  a Gradio Verify click needed ~3 s before the checks rendered.
+- Stop started servers by PID (saved in files), then check listening ports. `pkill -f`
+  matched the cleanup shell itself and returned exit -15 while leaving children alive —
+  the same shell hazard as §6.
+- `.gitignore` `*.png` caught the new screenshots again; add a narrow negation
+  (`!docs/assets/screenshots/*.png`) and confirm with `git check-ignore -v`.
+- When images cannot be visually inspected, assert content from the live DOM text plus
+  image statistics, and crop/title captions from observed values.
+
+**Lesson:** treat screenshots as checked evidence: capture from live services with
+explicit wait conditions, validate with DOM text and image stats, crop/optimize, and
+verify ignore rules before committing.
+
+### 11.4 Keep derived docs honest
+
+While editing, `docs/user-journey-video-evidence.md` still said "The video is silent"
+after AAC narration had been added, and `docs/demo/` still said four scenario files and
+53 unit tests after `example_domain.md` and the GIF tests landed. Update stale sections
+in the same change that makes them stale, and re-run the command before writing counts.
+
+### 11.5 Changes from this session
+
+| Area | Change | Files |
+|---|---|---|
+| General-purpose guide | 7-step guide, tool/config tables, Python API, starter scenario | `README.md`, `scenarios/example_domain.md` |
+| GIF pipeline | Highlight script, 13 unit/smoke tests, 36 s README GIF | `scripts/journey_evidence_gif.py`, `tests/test_journey_evidence_gif.py`, `docs/assets/journey-evidence.gif` |
+| Screenshots | 12 PNGs (1 general-purpose + 11 surfaces) embedded by README section | `docs/assets/general-purpose-usage.png`, `docs/assets/screenshots/` |
+| Ignore rules | Allow `docs/assets/*.png` and `docs/assets/screenshots/*.png` | `.gitignore` |
+| Docs sync | GIF regeneration, silent-video fix, scenario/unit/e2e counts | `docs/user-journey-video-evidence.md`, `docs/demo/README.md`, `docs/demo/docs/02-prerequisites.md`, `06-demo-scenarios.md`, `08-verification.md` |
