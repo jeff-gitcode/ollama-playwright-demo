@@ -180,7 +180,7 @@ Selector rules:
 - When the task asks you to open another page (for example the cart), inspect links with get_elements(selector='a', attributes=['innerText','data-test','href']), click the link that leads there, and confirm the new URL or page content.
 - Judge RESULT only from values you actually observed for the required check on the required page. Never infer success from a count badge, a previous page, or memory.
 Call exactly one tool per turn and wait for its result before choosing the next tool. Never batch multiple tool calls in one message, and do not repeat an action that already succeeded.
-Finally, write one short sentence giving the basis for your judgment, then output a line exactly: RESULT: PASS or RESULT: FAIL.
+Finally, write one short sentence giving the basis for your judgment, then output a line exactly: RESULT: PASS or RESULT: FAIL. That final line must contain no other text, bullets, or boxed formatting.
 ```
 
 `src/prompts.py` holds this text; a unit test asserts the two article-mandated sentences and the `RESULT:` line requirement are present.

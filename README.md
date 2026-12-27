@@ -237,6 +237,10 @@ uv run pytest -m e2e --alluredir=allure-results -q
   `allure-pages` (master → https://jeff-gitcode.github.io/ollama-playwright-demo/),
   `acceptance-journeys` (opt-in GPU runner).
 
+## Lessons learned
+
+See [`docs/lessons-learned.md`](docs/lessons-learned.md) for the retrospective: environment audits, deterministic gate vs LLM explorer, strict contracts, guardrails, tooling costs, and the checklist for future sessions.
+
 ## Configuration
 
 Environment variables (read by `Settings.from_env()`):
@@ -353,7 +357,7 @@ docs/       current-state-spec.md, target-state-spec.md, implementation-plan.md,
             implementation-prompt.md, gate-report-g1-g2.md, gate-report-g3.md,
             gate-report-g4.md, gate-report-g5.md, system-architecture.md,
             user-journey-plan.md, user-journey-e2e-plan.md, requirements/,
-            user-journeys/, acceptance-criteria/, test-matrix/
+            user-journeys/, acceptance-criteria/, test-matrix/, lessons-learned.md
 runs/       gitignored per-run logs
 ```
 

@@ -1404,3 +1404,5 @@ Pre-release cross-browser (`--browser chromium --browser firefox --browser webki
 **Test counts after closure:** 67 collected = 53 unit (default run) + 11 scripted E2E (`e2e`) + 3 LLM acceptance (`acceptance`); default `uv run pytest -q` → **53 passed, 14 deselected**.
 
 **LLM acceptance results (pytest + Allure):** S1 login 207.6 s, S2 sort_order 457.0 s, S3 cart_count 373.6 s — all `RESULT: PASS` through `uv run pytest -m acceptance -k <scenario> --alluredir=…`. S3 needed one rerun after the bare-tag selector rule was added (`src/prompts.py`). The LLM layer remains exploratory/non-deterministic; the scripted UJ-001…UJ-004 suite is the CI gate.
+
+**Lessons learned across the build:** see `docs/lessons-learned.md`.

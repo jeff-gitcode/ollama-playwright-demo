@@ -16,6 +16,7 @@ def test_fixed_result_line_contract() -> None:
     assert "RESULT: FAIL" in SYSTEM_PROMPT
     assert "one short sentence" in SYSTEM_PROMPT
     assert "a line exactly: RESULT:" in SYSTEM_PROMPT
+    assert "no other text, bullets, or boxed formatting" in SYSTEM_PROMPT
 
 
 def test_read_credentials_from_page() -> None:

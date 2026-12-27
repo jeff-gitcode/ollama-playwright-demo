@@ -1,0 +1,6 @@
+# Local secrets and generated artifacts
+.env
+*.log
+node_modules/
+.venv/
+__pycache__/
