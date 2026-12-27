@@ -241,6 +241,10 @@ uv run pytest -m e2e --alluredir=allure-results -q
 
 See [`docs/lessons-learned.md`](docs/lessons-learned.md) for the retrospective: environment audits, deterministic gate vs LLM explorer, strict contracts, guardrails, tooling costs, and the checklist for future sessions.
 
+## Training demo documentation
+
+Step-by-step training docs generated from `docs/demo-docs-template/` live in [`docs/demo/README.md`](docs/demo/README.md): overview, prerequisites, architecture, installation, user guide, instructor demo, hands-on lab, verification, troubleshooting, FAQ and quality checklist.
+
 ## Configuration
 
 Environment variables (read by `Settings.from_env()`):
@@ -357,7 +361,8 @@ docs/       current-state-spec.md, target-state-spec.md, implementation-plan.md,
             implementation-prompt.md, gate-report-g1-g2.md, gate-report-g3.md,
             gate-report-g4.md, gate-report-g5.md, system-architecture.md,
             user-journey-plan.md, user-journey-e2e-plan.md, requirements/,
-            user-journeys/, acceptance-criteria/, test-matrix/, lessons-learned.md
+            user-journeys/, acceptance-criteria/, test-matrix/, lessons-learned.md,
+            demo/ (README + 01–11 training docs) · demo-docs-template/ (starter kit)
 runs/       gitignored per-run logs
 ```
 
