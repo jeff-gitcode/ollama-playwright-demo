@@ -1,7 +1,7 @@
 # Journey Evidence Video — connected live evidence for UJ-001…UJ-004
 
 - **Date:** 2026-12-27
-- **Status:** implemented and verified — combined video is **605.72 s (10 min 6 s)**, 1280×720 H.264, 7.8 MB
+- **Status:** implemented and verified — combined video is **601.52 s (10 min 2 s)**, 1280×720 H.264 + AAC narration, 10.56 MB, 25 captions
 - **Skill note:** no `jeff-user-journey-video` skill exists in the installed skill set or the public skills registry. This pipeline follows the closest guidance: `jeff-agent-replay-skill` (trace → replay → generated spec → assertions, stated coverage), `jeff-playwright-e2e-skill` (recordings are evidence: counts, duration, sampled frames) and the registry's `ikatkov/agent-skills@record-web-journey` concept.
 
 ## What it records
@@ -10,14 +10,14 @@ One command produces a **≥10-minute connected evidence video** (default `--min
 
 ```bash
 uv run python scripts/journey_evidence_video.py
-# options: --min-duration 600  --dwell 30  --step-pause 6  --live-scenario login_demo.md
-#          --no-live-agent  --skip-tour
+# options: --min-duration 600  --dwell 40  --step-pause 6  --live-scenario login_demo.md
+#          --no-live-agent  --skip-tour  --live-phoenix  --voice en-US-AriaNeural
 ```
 
 Chapters, recorded in real Chromium contexts and concatenated into one video:
 
 1. **Scripted journey (UJ-001…UJ-004)** — login, sort, add two products, cart check, checkout totals, order confirmation; paced with `--step-pause` (default 6 s) and a screenshot per step.
-2. **Live LLM agent journey** — the **Streamlit Run journey tab** streams a real `qwen3:4b` agent run (default `login_demo.md`, ~333 s) into the recording. Streamlit is started with `PHOENIX_COLLECTOR_ENDPOINT=http://127.0.0.1:6006/v1/traces`, so the agent subprocess also exports Phoenix traces. After completion the local Allure 3 report is re-exported to include the new run.
+2. **Live LLM agent journey** — the **Streamlit Run journey tab** streams a real `qwen3:4b` agent run (default `login_demo.md`, **217 s** in the final run; the page auto-scrolls to follow the growing log and a 1 s heartbeat shows `[ Ns] waiting for the model…`). Phoenix tracing for this run is opt-in (`--live-phoenix`, default off) because its import costs ~111 s on this mount; the Phoenix UI is still toured. After completion the local Allure 3 report is re-exported.
 3. **Live evidence tour** — 8 surfaces, each scrolled for `--dwell` seconds (default 30 s): **Streamlit Verify**, **Gradio Verify**, **Allure 3 local** (`:8099`), **Grafana UI Journey Evidence** (`:3300`), **Prometheus** (`:9190`), **Phoenix** (`:6006`), **GitHub Pages Allure** and **GitHub Actions workflow runs**.
 4. **Summary dwell** — if the chapters total less than `--min-duration`, a summary page is scrolled until the video reaches the minimum (this run: 7 s padding to reach 600 s).
 
@@ -40,7 +40,9 @@ Chapters, recorded in real Chromium contexts and concatenated into one video:
 
 | Artefact | Value |
 |---|---|
-| Combined video | `runs/journey-video/journey-evidence-video.mp4` — **605.72 s**, 1280×720, h264, **7,756,255 bytes**; min duration met (`≥600 s`) |
+| Combined video | `runs/journey-video/journey-evidence-video.mp4` — **601.52 s**, 1280×720, h264, **10,559,563 bytes** + AAC narration (24 kHz mono); min duration met (`≥600 s`) |
+| Subtitles | `journey-evidence.srt` / `.vtt` — **25 captions** (journey steps, live-agent progress, 8 surfaces, summary), burned in and provided as sidecars |
+| Narration | edge-tts voice `en-US-AriaNeural`, timeline-aligned WAV from per-caption clips |
 | Sampled frames | early / middle / late at 10 % / 50 % / 90 % — all non-blank and distinct (see manifest) |
 | Clips | journey `…webm` (paced, ~40 s) + live agent `…webm` (~283 s) + tour `…webm` (~273 s) + 7 s summary dwell |
 | Screenshots | 7 journey steps + 28 live-agent + 8 tour surfaces |
@@ -62,7 +64,7 @@ python3 -m http.server 8099 --bind 127.0.0.1
 
 ## Verification rules applied (`jeff-playwright-e2e-skill`)
 
-- **Counts:** 7/7 journey steps PASS; 1 live agent run PASS (332.65 s); 8/8 surfaces OK; 43 screenshots; 3 sampled frames.
+- **Counts:** 7/7 journey steps PASS; 1 live agent run PASS (217.15 s); 8/8 surfaces OK; 43+ screenshots; 3 sampled frames; 25 captions.
 - **Media:** `ffprobe` checks codec (`h264`), resolution (`1280x720`), duration (639.16 s) and size (7.4 MB); the minimum-duration rule is enforced.
 - **Sampled frames:** extracted at 10 / 50 / 90 %, brightness-checked (not blank) and compared pairwise (distinct).
 - **Pytest e2e test:** `tests/e2e/journeys/test_uj_006_journey_video.py` records the scripted journey in a worker thread, asserts 7 steps PASS, trace + video exist, and verifies the video (skipped when ffmpeg/ffprobe are unavailable).
@@ -70,11 +72,13 @@ python3 -m http.server 8099 --bind 127.0.0.1
 
 ## Review fix (2026-12-27): “UI Journey Tester takes so long and displays nothing”
 
-Review of the first 10-minute recording found the Streamlit Run-tab chapter looked frozen for long stretches. Root causes and fixes:
+Review of the first 10-minute recording found the Streamlit Run-tab chapter looked frozen for long stretches and never scrolled. Root causes and fixes:
 
 1. `setup_observability()` ran **before** the run header was logged, so Phoenix's slow import delayed the first visible log lines — `src/agent.py` now logs the header first and enables observability afterwards.
 2. The Run tab only repainted when a new CLI line arrived (gaps of 30–90 s during `qwen3:4b` thinking). `ui/app.py::run_journey` now reads the subprocess output on a reader thread and repaints `box.code` **every second** with a heartbeat line `[ Ns] waiting for the model… N log line(s) received`.
 3. `_Service.stop()` now waits for SIGTERM then falls back to SIGKILL, so Streamlit/Gradio never stay bound to `:8511`/`:7860` after a run.
+4. The live chapter **auto-scrolls to the bottom of the Streamlit page every poll (2 s)** so the growing log and checks are visible.
+5. The ~5-minute live chapter was explained by the log: **110.7 s in Phoenix observability import** + ~125 s of actual `qwen3:4b` thinking/tool turns. Phoenix tracing for the live run is now opt-in (`--live-phoenix`), cutting the live chapter to **217 s**; the 8-surface tour uses a 40 s scroll dwell.
 
 Re-verified: the Run-tab DOM shows the ticking heartbeat every second; the re-recorded video is 605.72 s with live agent PASS in 283.23 s and 8/8 surfaces OK.
 
@@ -82,5 +86,5 @@ Re-verified: the Run-tab DOM shows the ticking heartbeat every second; the re-re
 
 - The video is silent; the tour shows dashboards sequentially after the live agent run (the live chapter streams that run while it executes).
 - Grafana, Prometheus, Phoenix, the 8099 static server and the exporter must be running (Streamlit/Gradio are started and stopped by the orchestrator; `:8501` was occupied by another app, so Streamlit uses `:8511`).
-- The live agent chapter needs Ollama with `qwen3:4b` and takes ~3–6 minutes; `--no-live-agent` skips it (shorter video).
+- The live agent chapter needs Ollama with `qwen3:4b` and takes ~2–4 minutes; `--no-live-agent` skips it, `--live-phoenix` adds Phoenix tracing (+~110 s). Voice narration uses edge-tts (network).
 - GitHub Pages shows the CI scripted E2E report, not the local export.
