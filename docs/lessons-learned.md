@@ -14,7 +14,7 @@ The article's recipe looked simple, but the installed `langchain-community 0.4.2
 
 - `qwen3:4b` thinking was slow (143–477 s) but the only reliable model; `qwen2.5:7b` was fast on S1 (56 s) but failed S2; `reasoning=False` was worse; smaller models failed in different ways.
 - The same prompt passed, then failed S3 once (bare `button` click opened a menu, and the model finished with prose `\boxed{FAIL}`), then passed after one generic selector rule.
-- The scripted `pytest-playwright` suite (UJ-001…UJ-005, 12 tests, ~19–23 s) owns the CI gate; LLM acceptance (S1–S3, 207–457 s each) is exploratory and opt-in on a GPU runner.
+- The scripted `pytest-playwright` suite (UJ-001…UJ-005 + UJ-006 evidence video, 13 tests, ~19–23 s) owns the CI gate; LLM acceptance (S1–S3, 207–457 s each) is exploratory and opt-in on a GPU runner.
 
 **Lesson:** don't use a probabilistic agent where a deterministic test can prove the claim; use the agent for exploration and relationship assertions.
 

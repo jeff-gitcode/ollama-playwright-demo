@@ -216,7 +216,8 @@ uv run pytest -m e2e --alluredir=allure-results -q
   `tests/e2e/pages/` (LoginPage, InventoryPage, CartPage, CheckoutPage),
   `tests/e2e/journeys/` (`test_uj_001_login.py`, `test_uj_002_sort_order.py`,
   `test_uj_003_cart_count.py`, `test_uj_004_checkout_total.py`,
-  `test_uj_005_sort_persists.py`, `test_visual_baselines.py`), `tests/e2e/visual.py`, `tests/e2e/baselines/`.
+  `test_uj_005_sort_persists.py`, `test_uj_006_journey_video.py`, `test_visual_baselines.py`),
+  `src/journey_video.py`, `scripts/journey_evidence_video.py`, `tests/e2e/visual.py`, `tests/e2e/baselines/`.
 - Markers: `e2e`, `smoke`, `regression`; the default `uv run pytest -q` runs unit tests
   only (`addopts = "-p no:phoenix -m 'not acceptance and not e2e'"`).
 - Failure evidence: `--tracing=retain-on-failure --screenshot=only-on-failure`,
@@ -226,6 +227,11 @@ uv run pytest -m e2e --alluredir=allure-results -q
   `docs/acceptance-criteria/UJ-*.md`, `docs/test-matrix/traceability.md`.
 - UJ-004 adds the checkout journey: `Item total == sum(item prices)` and `Total == Item total + Tax`
   (customer info required); UJ-005 checks the chosen sort order persists after adding a product.
+- Evidence video: `uv run python scripts/journey_evidence_video.py` records UJ-001…UJ-004
+  (7 steps), tours the live evidence surfaces (Streamlit, Gradio, Allure, Grafana, Prometheus,
+  Phoenix, GitHub Pages), verifies the video, and generates an Allure 3 report — see
+  [`docs/user-journey-video-evidence.md`](docs/user-journey-video-evidence.md).
+- Recorded-video e2e test: `tests/e2e/journeys/test_uj_006_journey_video.py` (UJ-006 evidence check).
 - Visual baselines (`tests/e2e/baselines/*.png`, Chromium only) are compared with Pillow;
   `UPDATE_BASELINES=1` re-records; mismatches write `runs/e2e/diff-*.png`.
 - Cross-browser smoke: `uv run pytest -m "e2e and smoke" -q --browser chromium --browser firefox`
@@ -362,7 +368,8 @@ docs/       current-state-spec.md, target-state-spec.md, implementation-plan.md,
             gate-report-g4.md, gate-report-g5.md, system-architecture.md,
             user-journey-plan.md, user-journey-e2e-plan.md, requirements/,
             user-journeys/, acceptance-criteria/, test-matrix/, lessons-learned.md,
-            demo/ (README + 01–11 training docs) · demo-docs-template/ (starter kit)
+            demo/ (README + 01–11 training docs) · demo-docs-template/ (starter kit) ·
+            user-journey-video-evidence.md
 runs/       gitignored per-run logs
 ```
 

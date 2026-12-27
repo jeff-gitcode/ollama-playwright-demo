@@ -1,0 +1,600 @@
+"""Record a scripted user journey as video and connect it to live evidence surfaces."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.request
+import uuid
+from dataclasses import asdict, dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+
+from PIL import Image, ImageChops, ImageStat
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT / "tests" / "e2e") not in sys.path:
+    sys.path.insert(0, str(ROOT / "tests" / "e2e"))
+
+from playwright.sync_api import expect, sync_playwright  # noqa: E402
+
+from pages.cart_page import CartPage  # noqa: E402
+from pages.checkout_page import CheckoutPage  # noqa: E402
+from pages.inventory_page import InventoryPage  # noqa: E402
+from pages.login_page import LoginPage  # noqa: E402
+
+SAUCEDEMO_URL = "https://www.saucedemo.com/"
+
+
+@dataclass
+class JourneyStep:
+    index: int
+    name: str
+    started_at: float
+    duration_s: float
+    result: str
+    detail: str = ""
+    screenshot: str | None = None
+
+
+@dataclass
+class JourneyRecord:
+    started_at_utc: str
+    duration_s: float
+    steps: list[JourneyStep] = field(default_factory=list)
+    video_path: str | None = None
+    trace_path: str | None = None
+    screenshots_dir: str | None = None
+
+
+@dataclass
+class SurfaceResult:
+    name: str
+    url: str
+    ok: bool
+    title: str = ""
+    detail: str = ""
+    screenshot: str | None = None
+
+
+def run_recorded_journey(out_dir: Path, headless: bool = True) -> JourneyRecord:
+    """Execute UJ-001…UJ-004 with assertions inside a recorded Chromium context."""
+    out_dir = Path(out_dir)
+    shots = out_dir / "screenshots"
+    video_dir = out_dir / "video"
+    for d in (shots, video_dir):
+        d.mkdir(parents=True, exist_ok=True)
+    started = time.perf_counter()
+    started_utc = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    steps: list[JourneyStep] = []
+    state: dict = {}
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(headless=headless)
+        context = browser.new_context(
+            base_url=SAUCEDEMO_URL,
+            viewport={"width": 1280, "height": 720},
+            record_video_dir=str(video_dir),
+            record_video_size={"width": 1280, "height": 720},
+        )
+        trace_path = out_dir / "journey-trace.zip"
+        context.tracing.start(screenshots=True, snapshots=True, sources=False)
+        page = context.new_page()
+        page.set_default_timeout(20000)
+
+        def step(name: str, action) -> None:
+            t0 = time.perf_counter()
+            detail = action()
+            dt = round(time.perf_counter() - t0, 2)
+            shot = shots / f"{len(steps) + 1:02d}-{name}.png"
+            page.screenshot(path=str(shot), animations="disabled")
+            steps.append(
+                JourneyStep(
+                    index=len(steps) + 1,
+                    name=name,
+                    started_at=round(t0 - started, 1),
+                    duration_s=dt,
+                    result="PASS",
+                    detail=str(detail or ""),
+                    screenshot=str(shot),
+                )
+            )
+            print(f"[journey +{t0 - started:5.1f}s] {name}: {detail}")
+
+        login = LoginPage(page)
+        inventory = InventoryPage(page)
+
+        def _form():
+            login.open()
+            login.expect_form_visible()
+            state["creds"] = login.demo_credentials()
+            assert state["creds"]["usernames"] and state["creds"]["password"]
+            return "form visible; demo credentials read from page"
+
+        step("UJ-001 login form and page credentials", _form)
+
+        def _login():
+            state["inventory"] = login.login_with_demo_user()
+            state["inventory"].expect_loaded()
+            return "logged in; inventory loaded (Products, 6 items)"
+
+        step("UJ-001 login submit", _login)
+
+        def _sort():
+            inv = state["inventory"]
+            inv.sort_by("lohi")
+            prices = inv.wait_for_sorted_prices()
+            assert prices == sorted(prices) and len(prices) == 6
+            state["prices_sorted"] = prices
+            return f"prices ascending: {prices}"
+
+        step("UJ-002 sort: Price low to high", _sort)
+
+        def _add():
+            inv = state["inventory"]
+            added = inv.add_first_products(2)
+            assert len(added) == 2
+            expect(inv.cart_badge).to_have_text("2")
+            state["added"] = added
+            return "added: " + ", ".join(f"{a['name']} (${a['price']})" for a in added)
+
+        step("UJ-003 add first two products", _add)
+
+        def _cart():
+            inv = state["inventory"]
+            cart: CartPage = inv.open_cart()
+            cart.expect_loaded()
+            cart.expect_item_count(2)
+            added = state["added"]
+            assert cart.names() == [a["name"] for a in added]
+            assert cart.prices() == [a["price"] for a in added]
+            state["cart"] = cart
+            return f"cart has 2 items: {cart.prices()}"
+
+        step("UJ-003 cart count and prices match", _cart)
+
+        def _checkout():
+            cart: CartPage = state["cart"]
+            checkout: CheckoutPage = cart.checkout()
+            checkout.submit_info("Test", "User", "10001")
+            checkout.expect_summary()
+            added = state["added"]
+            expected = round(sum(a["price"] for a in added), 2)
+            assert checkout.item_total() == expected
+            assert checkout.total() == round(checkout.item_total() + checkout.tax(), 2)
+            state["checkout"] = checkout
+            return (
+                f"Item total ${checkout.item_total():.2f} == sum of item prices; "
+                f"Total ${checkout.total():.2f} == Item total + Tax ${checkout.tax():.2f}"
+            )
+
+        step("UJ-004 checkout totals match cart", _checkout)
+
+        def _finish():
+            checkout: CheckoutPage = state["checkout"]
+            checkout.finish()
+            checkout.expect_complete()
+            return "order confirmation: Thank you for your order!"
+
+        step("UJ-004 finish order", _finish)
+
+        context.tracing.stop(path=str(trace_path))
+        video = page.video
+        context.close()
+        browser.close()
+        video_path = Path(video.path())
+        browser.close() if False else None
+
+    duration = round(time.perf_counter() - started, 2)
+    record = JourneyRecord(
+        started_at_utc=started_utc,
+        duration_s=duration,
+        steps=steps,
+        video_path=str(video_path),
+        trace_path=str(trace_path),
+        screenshots_dir=str(shots),
+    )
+    (out_dir / "journey-steps.json").write_text(
+        json.dumps(
+            {"started_at_utc": started_utc, "duration_s": duration, "steps": [asdict(s) for s in steps]},
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    return record
+
+
+def run_recorded_journey_in_thread(out_dir: Path, headless: bool = True) -> JourneyRecord:
+    """Run :func:`run_recorded_journey` in a worker thread.
+
+    The Playwright sync API refuses to start inside a running asyncio loop; pytest
+    plugins (pytest-playwright) may have one active in the test thread, so tests
+    should call this wrapper.
+    """
+    result: dict = {}
+
+    def _target() -> None:
+        try:
+            result["record"] = run_recorded_journey(out_dir, headless=headless)
+        except BaseException as exc:  # noqa: BLE001
+            result["error"] = exc
+
+    thread = threading.Thread(target=_target, name="journey-video-recorder")
+    thread.start()
+    thread.join()
+    if "error" in result:
+        raise result["error"]
+    return result["record"]
+
+
+# --------------------------------------------------------------------------- #
+# Live evidence surfaces
+# --------------------------------------------------------------------------- #
+
+def _http_ok(url: str, timeout: float = 2.0) -> bool:
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as resp:
+            return resp.status == 200
+    except Exception:
+        return False
+
+
+class _Service:
+    """Background process for a local evidence dashboard."""
+
+    def __init__(self, name: str, url: str, cmd: list[str], health_url: str) -> None:
+        self.name = name
+        self.url = url
+        self.cmd = cmd
+        self.health_url = health_url
+        self.proc: subprocess.Popen | None = None
+
+    def ensure(self, timeout_s: float = 90.0) -> bool:
+        if _http_ok(self.health_url):
+            return True
+        self.proc = subprocess.Popen(
+            self.cmd,
+            cwd=str(ROOT),
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        deadline = time.monotonic() + timeout_s
+        while time.monotonic() < deadline:
+            if _http_ok(self.health_url):
+                return True
+            time.sleep(1)
+        return False
+
+    def stop(self) -> None:
+        if self.proc is not None:
+            try:
+                os.killpg(self.proc.pid, signal.SIGTERM)
+            except Exception:
+                pass
+            self.proc = None
+
+
+def _tour_wait(page, text: str, timeout: int = 25000) -> None:
+    page.get_by_text(text).first.wait_for(timeout=timeout)
+
+
+def _surface_streamlit(page, url: str) -> str:
+    page.goto(url, wait_until="domcontentloaded")
+    _tour_wait(page, "UI Journey Tester", 30000)
+    page.get_by_role("tab", name="Verify a run").click()
+    _tour_wait(page, "Verification checks", 15000)
+    return "Streamlit: Verify a run tab with checks and step table"
+
+
+def _surface_gradio(page, url: str) -> str:
+    page.goto(url, wait_until="domcontentloaded")
+    _tour_wait(page, "UI Journey Tester", 30000)
+    page.get_by_role("tab", name="Verify a run").click()
+    page.get_by_role("button", name="Verify").click()
+    _tour_wait(page, "Verification checks", 20000)
+    return "Gradio: Verify a run tab with checks and step table"
+
+
+def _surface_allure(page, url: str) -> str:
+    page.goto(url, wait_until="domcontentloaded")
+    _tour_wait(page, "Allure Report", 20000)
+    page.wait_for_timeout(1500)
+    return f"Allure 3 report loaded: {page.title()}"
+
+
+def _surface_grafana(page, url: str) -> str:
+    page.goto(url, wait_until="domcontentloaded")
+    _tour_wait(page, "Total journey runs", 30000)
+    page.wait_for_timeout(2500)
+    return "Grafana dashboard UI Journey Evidence loaded"
+
+
+def _surface_phoenix(page, url: str) -> str:
+    page.goto(url, wait_until="domcontentloaded")
+    page.wait_for_timeout(2500)
+    return f"Phoenix UI loaded: {page.title()}"
+
+
+def _surface_prometheus(page, url: str) -> str:
+    page.goto(url, wait_until="domcontentloaded")
+    expect(page).to_have_title(re.compile(r"Prometheus"), timeout=25000)
+    page.wait_for_timeout(2000)
+    return "Prometheus query journey_runs_total loaded"
+
+
+def _surface_pages(page, url: str) -> str:
+    page.goto(url, wait_until="domcontentloaded")
+    _tour_wait(page, "Allure Report", 25000)
+    page.wait_for_timeout(1200)
+    return f"GitHub Pages Allure report loaded: {page.title()}"
+
+
+def record_evidence_tour(
+    out_dir: Path,
+    services: list[_Service] | None = None,
+    headless: bool = True,
+) -> tuple[list[SurfaceResult], str | None]:
+    """Visit every live evidence surface in one recorded browser context."""
+    out_dir = Path(out_dir)
+    shots = out_dir / "tour-screenshots"
+    video_dir = out_dir / "tour-video"
+    for d in (shots, video_dir):
+        d.mkdir(parents=True, exist_ok=True)
+
+    for svc in services or []:
+        svc.ensure()
+
+    surfaces = [
+        ("streamlit", "http://127.0.0.1:8511/", _surface_streamlit),
+        ("gradio", "http://127.0.0.1:7860/", _surface_gradio),
+        ("allure-local", "http://127.0.0.1:8099/allure-report/index.html", _surface_allure),
+        ("grafana", "http://127.0.0.1:3300/d/journey-evidence?orgId=1&from=now-7d&to=now&kiosk", _surface_grafana),
+        ("prometheus", "http://127.0.0.1:9190/graph?g0.expr=journey_runs_total&g0.tab=0", _surface_prometheus),
+        ("phoenix", "http://127.0.0.1:6006/", _surface_phoenix),
+        ("github-pages", "https://jeff-gitcode.github.io/ollama-playwright-demo/", _surface_pages),
+    ]
+    results: list[SurfaceResult] = []
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(headless=headless)
+        context = browser.new_context(
+            viewport={"width": 1280, "height": 720},
+            record_video_dir=str(video_dir),
+            record_video_size={"width": 1280, "height": 720},
+        )
+        page = context.new_page()
+        page.set_default_timeout(20000)
+        for index, (name, url, handler) in enumerate(surfaces, 1):
+            t0 = time.perf_counter()
+            shot = shots / f"{index:02d}-{name}.png"
+            try:
+                detail = handler(page, url)
+                page.screenshot(path=str(shot), animations="disabled")
+                res = SurfaceResult(
+                    name=name,
+                    url=url,
+                    ok=True,
+                    title=page.title(),
+                    detail=detail,
+                    screenshot=str(shot),
+                )
+            except Exception as exc:  # noqa: BLE001
+                try:
+                    page.screenshot(path=str(shot), animations="disabled")
+                    shot_path: str | None = str(shot)
+                except Exception:
+                    shot_path = None
+                res = SurfaceResult(
+                    name=name,
+                    url=url,
+                    ok=False,
+                    title="",
+                    detail=f"{type(exc).__name__}: {str(exc).splitlines()[0][:160]}",
+                    screenshot=shot_path,
+                )
+            print(f"[tour] {name}: {'OK' if res.ok else 'FAIL'} ({time.perf_counter() - t0:.1f}s) {res.detail[:90]}")
+            results.append(res)
+        video = page.video
+        context.close()
+        browser.close()
+        video_path = Path(video.path())
+    return results, str(video_path)
+
+
+# --------------------------------------------------------------------------- #
+# Video combination + verification
+# --------------------------------------------------------------------------- #
+
+def combine_videos(inputs: list[str], output: Path) -> Path:
+    """Concatenate the recorded clips into one playable video."""
+    output.parent.mkdir(parents=True, exist_ok=True)
+    list_file = output.parent / "concat.txt"
+    list_file.write_text("".join(f"file '{Path(p).resolve()}'\n" for p in inputs), encoding="utf-8")
+    mp4 = output.with_suffix(".mp4")
+    cmd = [
+        "ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(list_file),
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "28", "-pix_fmt", "yuv420p", "-an", str(mp4),
+    ]
+    proc = subprocess.run(cmd, capture_output=True, text=True)
+    if proc.returncode == 0 and mp4.exists() and mp4.stat().st_size > 0:
+        return mp4
+    # fallback: stream-copy webm concatenation
+    webm = output.with_suffix(".webm")
+    cmd = ["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(list_file), "-c", "copy", str(webm)]
+    proc = subprocess.run(cmd, capture_output=True, text=True)
+    if proc.returncode == 0 and webm.exists() and webm.stat().st_size > 0:
+        return webm
+    raise RuntimeError(f"ffmpeg concat failed: {proc.stderr[-300:]}")
+
+
+def _mean_brightness(img: Image.Image) -> float:
+    stat = ImageStat.Stat(img.convert("RGB"))
+    return sum(stat.mean) / 3.0
+
+
+def verify_video(path: Path, frames_dir: Path | None = None) -> dict:
+    """Verify duration/resolution and sample non-blank, distinct frames."""
+    path = Path(path)
+    result: dict = {"ok": False, "path": str(path), "errors": [], "frames": []}
+    ffprobe = shutil.which("ffprobe")
+    ffmpeg = shutil.which("ffmpeg")
+    if not path.exists() or path.stat().st_size == 0:
+        result["errors"].append("video missing or empty")
+        return result
+    if not ffprobe or not ffmpeg:
+        result["errors"].append("ffmpeg/ffprobe not found")
+        return result
+    meta = subprocess.run(
+        [
+            ffprobe, "-v", "error", "-select_streams", "v:0",
+            "-show_entries", "stream=width,height,codec_name",
+            "-show_entries", "format=duration", "-of", "json", str(path),
+        ],
+        capture_output=True, text=True,
+    )
+    try:
+        data = json.loads(meta.stdout)
+        stream = data["streams"][0]
+        duration = float(data["format"]["duration"])
+        width, height, codec = stream["width"], stream["height"], stream["codec_name"]
+    except Exception as exc:  # noqa: BLE001
+        result["errors"].append(f"ffprobe parse failed: {exc}")
+        return result
+    result.update({"duration_s": round(duration, 2), "width": width, "height": height, "codec": codec, "size_bytes": path.stat().st_size})
+    if duration < 2.0 or width != 1280 or height != 720:
+        result["errors"].append(f"unexpected video metadata: duration={duration} size={width}x{height}")
+    imgs: list[Image.Image] = []
+    target_dir = Path(frames_dir) if frames_dir else path.parent
+    target_dir.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        for label, frac in (("early", 0.1), ("middle", 0.5), ("late", 0.9)):
+            at = max(0.0, duration * frac)
+            out = Path(tmp) / f"{label}.png"
+            subprocess.run(
+                [ffmpeg, "-y", "-v", "error", "-ss", f"{at:.2f}", "-i", str(path), "-frames:v", "1", str(out)],
+                capture_output=True, text=True,
+            )
+            if not out.exists():
+                result["errors"].append(f"frame {label} not extracted")
+                continue
+            img = Image.open(out).convert("RGB")
+            imgs.append(img)
+            saved = target_dir / f"{path.stem}-frame-{label}.png"
+            img.save(saved)
+            bright = round(_mean_brightness(img), 1)
+            result["frames"].append({"label": label, "at_s": round(at, 2), "brightness": bright, "saved": str(saved)})
+            if bright < 3.0:
+                result["errors"].append(f"frame {label} is blank (brightness {bright})")
+    distinct = False
+    if len(imgs) >= 2:
+        distinct = all(
+            ImageChops.difference(imgs[i], imgs[j]).getbbox() is not None
+            for i in range(len(imgs))
+            for j in range(i + 1, len(imgs))
+        )
+    result["distinct_frames"] = distinct
+    if not distinct:
+        result["errors"].append("sampled frames are not distinct")
+    result["ok"] = not result["errors"]
+    return result
+
+
+# --------------------------------------------------------------------------- #
+# Allure result for the video journey
+# --------------------------------------------------------------------------- #
+
+def _copy_attach(out_dir: Path, src: str | Path, name: str, mime: str, dest_name: str) -> dict | None:
+    src = Path(src)
+    if not src.exists():
+        return None
+    target = out_dir / dest_name
+    shutil.copyfile(src, target)
+    return {"name": name, "source": target.name, "type": mime}
+
+
+def build_video_allure_result(
+    record: JourneyRecord,
+    tour: list[SurfaceResult],
+    video_path: Path,
+    video_ok: dict,
+    manifest: dict,
+    out_dir: Path,
+) -> dict:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    started_ms = int(time.time() * 1000) - int(record.duration_s * 1000)
+    # Verdict is driven by the journey + video verification; surface results are
+    # recorded individually in the manifest and as parameters.
+    status = "passed" if (video_ok.get("ok") and all(s.result == "PASS" for s in record.steps)) else "failed"
+
+    def _step_status(step: JourneyStep) -> str:
+        return "passed" if step.result == "PASS" else "failed"
+
+    steps = [
+        {
+            "name": s.name,
+            "status": _step_status(s),
+            "stage": "finished",
+            "start": started_ms + int(s.started_at * 1000),
+            "stop": started_ms + int((s.started_at + s.duration_s) * 1000),
+            "steps": [],
+            "attachments": [],
+            "parameters": [],
+        }
+        for s in record.steps
+    ]
+    attachments: list[dict] = []
+    attach = _copy_attach(out_dir, video_path, "journey-evidence-video", "video/mp4", "journey-evidence-video.mp4")
+    if attach:
+        attachments.append(attach)
+    attach = _copy_attach(out_dir, record.trace_path, "playwright-trace.zip", "application/zip", "journey-trace.zip")
+    if attach:
+        attachments.append(attach)
+    for i, s in enumerate(record.steps, 1):
+        if s.screenshot:
+            attach = _copy_attach(out_dir, s.screenshot, f"step-{i:02d}-{s.name}.png", "image/png", f"step-{i:02d}.png")
+            if attach:
+                attachments.append(attach)
+    for i, surf in enumerate(tour, 1):
+        if surf.screenshot:
+            attach = _copy_attach(out_dir, surf.screenshot, f"surface-{i:02d}-{surf.name}.png", "image/png", f"surface-{i:02d}-{surf.name}.png")
+            if attach:
+                attachments.append(attach)
+    attach = _copy_attach(out_dir, video_path.parent / "evidence-manifest.json", "evidence-manifest.json", "application/json", "evidence-manifest.json")
+    if attach:
+        attachments.append(attach)
+
+    uid = str(uuid.uuid4())
+    payload = {
+        "uuid": uid,
+        "historyId": "journey-evidence-video",
+        "testCaseId": "journey-evidence-video",
+        "name": "Journey evidence video — UJ-001…UJ-004 + live evidence surfaces",
+        "fullName": "journeys.video_evidence",
+        "status": status,
+        "stage": "finished",
+        "start": started_ms,
+        "stop": started_ms + int(record.duration_s * 1000),
+        "description": "Recorded scripted user journey connected to live evidence surfaces (Streamlit, Gradio, Allure 3, Grafana, Prometheus, Phoenix, GitHub Pages).",
+        "steps": steps,
+        "attachments": attachments,
+        "labels": [
+            {"name": "suite", "value": "user-journey-video"},
+            {"name": "framework", "value": "ollama-playwright-demo"},
+            {"name": "story", "value": "journey-evidence-video"},
+        ],
+        "parameters": [
+            {"name": "video_duration_s", "value": str(video_ok.get("duration_s", ""))},
+            {"name": "surfaces_ok", "value": f"{sum(1 for s in tour if s.ok)}/{len(tour)}"},
+            {"name": "video_ok", "value": str(bool(video_ok.get('ok')))},
+        ],
+    }
+    (out_dir / f"{uid}-result.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    return payload

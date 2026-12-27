@@ -32,3 +32,13 @@
 | S3 `cart_count` | `uv run pytest -m acceptance -k cart_count -q --alluredir=…` | PASS (after rerun) | 373.6 s |
 
 S3's first pytest run (473 s) ended `RESULT: MISSING`: the agent clicked a bare `button` selector (opened the menu) and finished with prose instead of an exact `RESULT:` line. A generic prompt rule was added — never pass a bare tag selector; narrow by text or `data-test`/id — and the rerun passed.
+
+## Journey evidence video
+
+| Evidence | Produced by | Verified |
+|---|---|---|
+| Combined journey + live-surfaces video (MP4 H.264 1280x720, 26.52 s, 355,045 bytes) | `scripts/journey_evidence_video.py` / `src/journey_video.py` | 7 journey steps PASS; ffprobe metadata; 3 non-blank distinct sampled frames |
+| Allure 3 report with video, trace, 14 screenshots and manifest attached | orchestrator + Allure CLI | `runs/journey-video/allure-report/index.html` (result status passed; HTTP 200) |
+| Playwright trace, screenshots, manifest | recorded journey (`context.tracing`, `page.screenshot`) | `runs/journey-video/journey-trace.zip` (1.7 MB), `screenshots/`, `tour-screenshots/`, `evidence-manifest.json` |
+| Live surfaces in the video tour | `record_evidence_tour` | Streamlit Verify, Gradio Verify, Allure local, Grafana, Prometheus, Phoenix, GitHub Pages — 7/7 OK |
+| Recorded-video regression test | `tests/e2e/journeys/test_uj_006_journey_video.py` | passes in `uv run pytest -m e2e -q` (13 passed) |
