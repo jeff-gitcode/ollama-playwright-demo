@@ -32,11 +32,161 @@ flowchart LR
 ## Prerequisites
 
 - WSL2 with WSLg (`DISPLAY=:0`) for headed runs; Linux Chromium v1260 already in
-  `~/.cache/ms-playwright` (Playwright 1.66.1).
+  `~/.cache/ms-playwright` (Playwright 1.66.1). On a fresh machine run
+  `uv run playwright install chromium`; use `--headless` when no display is available.
 - Python 3.14 via [`uv`](https://docs.astral.sh/uv/) (`.python-version` pins 3.14).
 - Ollama running at `http://localhost:11434` with `qwen3:4b` pulled (2.5 GB).
 
-## Quick start
+## Use it on your own web app (general purpose)
+
+The agent is not tied to SauceDemo — the bundled scenarios are just plain-text task
+files. Any HTTP(S) web app works: give it a natural-language goal and it drives Chromium
+with the 9-tool layer, writes a run log, and ends with `RESULT: PASS` or `RESULT: FAIL`.
+
+### 1. Give it a task
+
+Pass the goal directly on the command line:
+
+```bash
+uv run python -m src.cli --headless \
+  "Open https://your-app.example.com/, log in with the test account shown on the login page, open Reports, and confirm the table has 3 rows whose total equals the sum of the row amounts. Report RESULT: PASS or RESULT: FAIL."
+```
+
+Or put the goal in a scenario file and pass `--scenario FILE` (the file is plain text;
+its whole contents become the task prompt — there is no scenario DSL):
+
+```bash
+cat > scenarios/my_app.md <<'EOF'
+Open https://your-app.example.com/, log in with the test account shown on the login page,
+open Reports, and confirm the table has 3 rows whose total equals the sum of the row amounts.
+Report RESULT: PASS or RESULT: FAIL.
+EOF
+uv run python -m src.cli --scenario scenarios/my_app.md --headless
+```
+
+Scenario files matching `scenarios/*.md` are auto-discovered by the Streamlit and Gradio
+UIs.
+
+### 2. Write a goal the agent can verify
+
+- **State the URL, the steps, and the exact check.** Name the page where the check runs
+  and what observable values decide PASS/FAIL (counts, sums, ordering, visible labels).
+- **Ask for the output contract.** End with "Report RESULT: PASS or RESULT: FAIL." The
+  agent may write a one-sentence justification first, but only the last assistant message
+  without tool calls is parsed, and the verdict line must be exactly `RESULT: PASS` or
+  `RESULT: FAIL` (see [Output contract](#output-contract)).
+- **Let it read credentials and values from the page.** The system prompt requires reading
+  demo credentials and `<select>` option values from the page instead of guessing; if
+  your app has fixed test credentials, put those test values in the task.
+- **Never put real secrets in a task or scenario file.** The task text is written to the
+  run log as `# task: ...`. `fill_element` does not echo typed text into the log, but use
+  dedicated test accounts only.
+- **Stay within the tool set.** Available tools (`src/tools.py`):
+
+| Tool | What it does |
+|---|---|
+| `navigate_browser` | Open a URL (guarded by `AGENT_ALLOWED_HOSTS` when set) |
+| `get_elements` | Read matched elements with `innerText,id,name,type,value,data-test` |
+| `click_element` | Click an element by CSS selector (prefer text, id, or `data-test` over bare tags) |
+| `fill_element` | Replace the text in an input (login fields, forms) |
+| `select_option` | Select a `<select>` option by its observed `value` |
+| `extract_text` | Read the visible text of the current page |
+| `extract_hyperlinks` | List links on the current page |
+| `current_webpage` / `previous_webpage` | Read the current URL or go back |
+
+There is no file upload/download, arbitrary JavaScript execution, tab switching, or
+CAPTCHA/2FA handling; keep those behaviors in deterministic Playwright tests.
+
+### 3. Configure it for your environment
+
+```bash
+# Headless on a server/CI, different model, longer timeout, browser video on
+uv run python -m src.cli --scenario scenarios/my_app.md \
+  --headless --model qwen3:4b --timeout 900 --video
+
+# Restrict navigation to your app and use a remote Ollama server
+AGENT_ALLOWED_HOSTS=app.example.com OLLAMA_BASE_URL=http://gpu-host:11434 \
+  uv run python -m src.cli --scenario scenarios/my_app.md --headless
+```
+
+| Setting | Effect |
+|---|---|
+| `--headless` / `AGENT_HEADLESS=true` | No display needed; default is headed (e.g. WSLg on a desktop) |
+| `--model NAME` / `OLLAMA_MODEL` | Ollama chat model (default `qwen3:4b`; must support tool calling) |
+| `--timeout SECONDS` / `AGENT_TIMEOUT_S` | Hard per-run timeout (default 600) |
+| `--reasoning {default,on,off}` / `AGENT_REASONING` | Thinking mode; leave `default` for qwen3 |
+| `--no-trace`, `--video` / `AGENT_TRACE`, `AGENT_VIDEO` | Disable the default trace zip, or record a browser video |
+| `AGENT_ALLOWED_HOSTS` | Comma-separated hosts/subdomains allowed by `navigate_browser` (empty = any host) |
+| `AGENT_RUNS_DIR` | Output directory for logs and evidence (default `runs`) |
+| `OLLAMA_BASE_URL` | Ollama API base URL (default `http://localhost:11434`) |
+
+`AGENT_ALLOWED_HOSTS` only filters `navigate_browser` targets; it is not a sandbox or an
+authentication boundary. The full list of environment variables is in
+[Configuration](#configuration).
+
+### 4. Read the result and evidence
+
+Each run exits with `0` = PASS, `1` = FAIL, `2` = timeout / runtime error / missing
+RESULT, and writes a log under `runs/` (task, header, every tool call/result, streamed
+assistant text, final `# result:` footer). Evidence in the same directory:
+
+- `<timestamp>-trace.zip` — Playwright trace (always on unless `--no-trace`); open it with
+  `uv run python -m playwright show-trace runs/<UTC>-trace.zip`.
+- `<timestamp>-fail.png` — full-page screenshot captured on FAIL, timeout, or missing RESULT.
+- `<timestamp>-video/` — browser video when `--video` / `AGENT_VIDEO=true` is set.
+
+The Streamlit and Gradio UIs read the same logs in their **Verify a run** tabs, and
+`scripts/export_allure.py` exports them to Allure 3 (see [Allure 3 report](#allure-3-report)).
+
+### 5. Use it from Python
+
+```python
+import asyncio
+
+from src.agent import run_task
+from src.config import Settings
+
+result = asyncio.run(
+    run_task(
+        "Open https://your-app.example.com/ and confirm the page shows 'Welcome'. "
+        "Report RESULT: PASS or RESULT: FAIL.",
+        Settings(headless=True, model="qwen3:4b", timeout_s=300),
+    )
+)
+print(result.result_line, result.passed, result.tool_calls, result.log_path)
+```
+
+`run_task(task, settings)` returns a `RunResult` (`passed`, `result_line`, `duration_s`,
+`log_path`, `tool_calls`, `error`, `trace_path`, `screenshot_path`). Construct
+`Settings(...)` directly or start from `Settings.from_env()`.
+
+### 6. Use the web UIs
+
+```bash
+uv run streamlit run ui/app.py       # http://localhost:8501
+uv run python ui/gradio_app.py       # http://127.0.0.1:7860
+```
+
+Drop your scenario file in `scenarios/` (`.md`) to make it appear in the Scenario
+dropdown; both UIs let you choose model, headless mode, timeout, and reasoning mode,
+stream the live log, and verify an existing run log. See
+[Web UI (Streamlit)](#web-ui-streamlit) and
+[Gradio dashboard (second UI)](#gradio-dashboard-second-ui).
+
+### 7. Adapt it to your application
+
+- **Scenarios:** add plain-text goal files under `scenarios/` (used by the CLI and both UIs).
+- **Agent contract:** edit `src/prompts.py` for domain-specific selector or evidence rules.
+- **Tools:** add a browser capability in `src/tools.py` (`build_tools`), keep
+  `EXPECTED_TOOL_NAMES` in sync, and add a unit test.
+- **Settings:** add a field/env var in `src/config.py` and a CLI override in `src/cli.py`.
+- **Reliability:** agent runs are slow and non-deterministic — see
+  [Model choice and measured speed](#model-choice-and-measured-speed),
+  [When to use it (and when not)](#when-to-use-it-and-when-not), and
+  [Known limits and risks](#known-limits-and-risks). Keep deterministic Playwright tests
+  for release gates.
+
+## Quick start (SauceDemo demo)
 
 ```bash
 uv sync
@@ -118,6 +268,31 @@ journey, the live LLM agent run, and the 8-surface evidence tour:
 ![Journey evidence GIF: scripted journey, live LLM agent run, and 8 evidence surfaces](docs/assets/journey-evidence.gif)
 
 Full recording details: [`docs/user-journey-video-evidence.md`](docs/user-journey-video-evidence.md).
+
+### Regenerating or customizing the GIF
+
+`scripts/journey_evidence_gif.py` builds the asset with ffmpeg (requires `ffmpeg` on PATH
+and Pillow, a dev dependency):
+
+```bash
+# 10-minute recording -> docs/assets/journey-evidence.gif (16 windows, 800 px, 12 fps)
+uv run python scripts/journey_evidence_gif.py
+
+# Custom highlight windows (seconds, repeatable) and a smaller output
+uv run python scripts/journey_evidence_gif.py --segment 0-10 --segment 250-260 \
+  --width 640 --fps 10 --colors 128 --out /tmp/highlight.gif
+```
+
+The script builds one ffmpeg filter graph that trims each window (`trim`/`setpts`),
+concatenates them, scales to `--width` (default 800 px, 16:9), builds a shared
+`palettegen` palette using diff statistics, and encodes with
+`paletteuse=dither=bayer:diff_mode=rectangle` so unchanged screen regions cost nothing.
+It then samples each window's midpoint with Pillow to confirm the frames are non-blank
+and all distinct, and prints frame/duration/size stats.
+
+Options: `--video` (source MP4, default `runs/journey-video/journey-evidence-video.mp4`),
+`--out` (default `docs/assets/journey-evidence.gif`), `--width`, `--fps`, `--colors`, and
+repeatable `--segment START-END` (overrides the default 16 windows).
 
 ## Allure 3 report
 
@@ -364,7 +539,8 @@ those in deterministic scripted tests.
 src/        agent.py, browser.py, cli.py, config.py, logview.py, prompts.py, tools.py,
             allure_export.py, metrics.py, telemetry.py
 ui/         app.py (Streamlit journey UI), gradio_app.py (Gradio dashboard)
-scripts/    export_allure.py, metrics_exporter.py, verify.py
+scripts/    export_allure.py, journey_evidence_video.py, journey_evidence_gif.py,
+            metrics_exporter.py, verify.py
 .github/    workflows/verify.yml (offline CI + opt-in acceptance job)
 deploy/     grafana/ (docker-compose.yml, prometheus.yml, provisioning/, dashboards/)
 probes/     01_model_check.py, 02_toolkit_probe.py
@@ -372,6 +548,7 @@ scenarios/  login_demo.md, sort_order.md, cart_count.md, checkout_total.md
 tests/      test_agent.py, test_cli.py, test_config.py, test_prompts.py,
             test_allure_export.py, test_logview.py, test_metrics_exporter.py,
             test_result_parser.py, test_telemetry.py, test_tools.py,
+            test_journey_evidence_gif.py,
             acceptance/test_scenarios.py (opt-in S1–S3 journeys),
             e2e/ (conftest.py, pages/, journeys/ — deterministic UJ-001…003)
 docs/       current-state-spec.md, target-state-spec.md, implementation-plan.md,
@@ -380,7 +557,7 @@ docs/       current-state-spec.md, target-state-spec.md, implementation-plan.md,
             user-journey-plan.md, user-journey-e2e-plan.md, requirements/,
             user-journeys/, acceptance-criteria/, test-matrix/, lessons-learned.md,
             demo/ (README + 01–11 training docs) · demo-docs-template/ (starter kit) ·
-            user-journey-video-evidence.md
+            user-journey-video-evidence.md · assets/journey-evidence.gif (README GIF)
 runs/       gitignored per-run logs
 ```
 
