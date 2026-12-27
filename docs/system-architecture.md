@@ -1280,7 +1280,7 @@ flowchart LR
 ## 58. Acceptance pytest layer
 
 - File: `tests/acceptance/test_scenarios.py` — parametrized over `scenarios/*.md` excluding `checkout_total.md` (S4, excluded for step budget).
-- Markers: `acceptance` and `slow`, registered in `pyproject.toml`; default `addopts = "-p no:phoenix -m 'not acceptance'"`, so `uv run pytest -q` stays fast (53 passed, 3 deselected) while `uv run pytest -m acceptance` overrides the `-m` expression and selects the 3 scenarios.
+- Markers: `acceptance` and `slow`, registered in `pyproject.toml`; default `addopts` excludes both acceptance and E2E (`-m 'not acceptance and not e2e'`), so `uv run pytest -q` stays fast (53 passed, 14 deselected) while `uv run pytest -m acceptance` overrides the `-m` expression and selects the 3 scenarios.
 - Each test: `asyncio.run(run_task(goal, settings))` with overrides from `Settings.from_env()` → `headless` defaults to True unless `JOURNEY_ACCEPTANCE_HEADED=1`; `JOURNEY_ACCEPTANCE_MODEL`, `JOURNEY_ACCEPTANCE_TIMEOUT`, `JOURNEY_ACCEPTANCE_RUNS_DIR` override model/timeout/runs dir.
 - Allure annotations: `epic="UI journey"`, `feature=<scenario>`, `story`, severity `CRITICAL`, parameters (`model`, `headless`), steps (`Run journey`, `Attach evidence`, `Verify log consistency`); attachments: `run-summary` (TEXT), `run.log` (TEXT), `playwright-trace.zip` (ZIP), `failure-screenshot.png` (PNG when the run failed).
 - Assertions: all five `verification_checks` pass (RESULT line, no error, tool calls parsed, count matches footer, every tool call has a result) and `result.passed is True`.
@@ -1290,7 +1290,7 @@ flowchart LR
 
 | Step | What it runs | Flag to skip |
 |---|---|---|
-| Unit tests | `python -m pytest -q` (53 passed, 3 deselected) | `--skip-unit` |
+| Unit tests | `python -m pytest -q` (53 passed, 14 deselected) | `--skip-unit` |
 | Markdown checks | balanced fences, no CJK characters, every backticked local path exists (excluding gitignored `runs/`) | — (always runs) |
 | Mermaid rendering | renders every fenced `mermaid` block with `--mermaid-cmd` (optionally `--puppeteer-config`) | omit `--mermaid-cmd` to skip |
 | Browser probe | `probes/02_toolkit_probe.py --headless` | `--skip-browser-probe` |
@@ -1336,7 +1336,7 @@ flowchart LR
 
 - **Date:** 2026-12-26
 - **Scope:** implements P0–P2 of `docs/user-journey-e2e-plan.md` — deterministic Playwright E2E tests for the application journeys UJ-001…UJ-003, built on `jeff-playwright-e2e-skill` + `jeff-feature-implementation-skill`.
-- **Test counts now:** 63 collected = 53 unit (default run) + 7 scripted E2E (`e2e`) + 3 LLM acceptance (`acceptance`). Default `uv run pytest -q` → **53 passed, 10 deselected**.
+- **Test counts (after the §68 closure):** 67 collected = 53 unit (default run) + 11 scripted E2E (`e2e`) + 3 LLM acceptance (`acceptance`). Default `uv run pytest -q` → **53 passed, 14 deselected**.
 
 ## 63. Components added
 
@@ -1361,9 +1361,9 @@ flowchart LR
 
 | Command | Tests | Observed |
 |---|---|---|
-| `uv run pytest -q` | 53 unit (default) | 53 passed, 10 deselected, 5.83 s |
-| `uv run pytest -m "e2e and smoke" -q` | 3 critical happy paths | **3 passed, 60 deselected, 8.63 s** |
-| `uv run pytest -m e2e -q` | all 7 scripted journeys | **7 passed, 56 deselected, 12.56 s** |
+| `uv run pytest -q` | 53 unit (default) | 53 passed, 14 deselected, ~8.6 s |
+| `uv run pytest -m "e2e and smoke" -q` | 4 critical happy paths | **4 passed, 63 deselected, 11.55 s** |
+| `uv run pytest -m e2e -q` | all 11 scripted journeys | **11 passed, 56 deselected, 18.7–22.7 s** |
 | `uv run pytest -m e2e --alluredir=allure-results -q` | scripted + Allure results | same tests, Allure JSON written |
 
 Design rules applied (`jeff-playwright-e2e-skill`): one journey per test, role/placeholder/`data-test` locators, `expect` auto-retrying assertions, no fixed sleeps (bounded state polling for sorted lists), fresh browser context per test, credentials read from page text.
@@ -1387,7 +1387,7 @@ Pre-release cross-browser (`--browser chromium --browser firefox --browser webki
 
 ## 67. Verification evidence and remaining gaps
 
-- Observed this cycle: default unit run 53 passed / 10 deselected; scripted smoke 3 passed; scripted full 7 passed; 0 orphan Chromium processes; `scripts/verify.py` Markdown/Mermaid checks updated to include nested `docs/**/*.md`.
+- Observed after the §68 closure: default unit run 53 passed / 14 deselected; scripted smoke 4 passed; scripted full 11 passed; 0 orphan Chromium processes; `scripts/verify.py` Markdown/Mermaid checks include nested `docs/**/*.md` (21/21 Mermaid blocks).
 - Remaining: cross-browser matrix not enabled; S4 checkout journey still excluded; visual baseline diff and coverage measurement open; LLM acceptance still needs the self-hosted GPU runner; GitHub Pages for Allure HTML not enabled.
 
 ## 68. Follow-up: closure of the Part VIII open items

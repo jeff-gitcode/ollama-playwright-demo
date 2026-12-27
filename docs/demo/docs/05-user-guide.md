@@ -12,7 +12,7 @@
 ## Expected output
 - Exit code `0` with `RESULT: PASS`, `1` with `RESULT: FAIL`, `2` for timeout, error or missing RESULT.
 - Log footer lines `# duration_s`, `# tool_calls`, `# trace`, `# screenshot` (on failure), `# error`, `# result`.
-- Typical durations: scripted E2E smoke ~9 s; LLM acceptance S1 200–223 s, S2 457 s, S3 374 s.
+- Typical durations: scripted E2E smoke ~9–12 s; LLM acceptance S1 200–223 s, S2 457 s, S3 374 s.
 
 ## Screenshots
 ![UI screenshot placeholder — replace with a current capture](../assets/screenshots/placeholder.svg)

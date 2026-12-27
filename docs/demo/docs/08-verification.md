@@ -21,14 +21,14 @@
 | Step | Expected | Actual | Status | Evidence path |
 |---|---|---|---|---|
 | Unit suite | 53 passed, 14 deselected | 53 passed, 14 deselected (5.4–8.8 s) | PASS | `tests/` |
-| Scripted smoke | 3 passed | 3 passed, 60 deselected (8.63 s) | PASS | `tests/e2e/journeys/` |
-| Scripted full | 11 passed | 11 passed, 56 deselected (18.72 s) | PASS | `tests/e2e/`; `tests/e2e/baselines/` |
+| Scripted smoke | 4 passed | 4 passed, 63 deselected (11.55 s) | PASS | `tests/e2e/journeys/` |
+| Scripted full | 11 passed | 11 passed, 56 deselected (18.7–22.7 s) | PASS | `tests/e2e/`; `tests/e2e/baselines/` |
 | Cross-browser smoke | Chromium + Firefox 8 passed | 8 passed, 70 deselected (18.17 s) | PASS | `--browser chromium --browser firefox` |
 | WebKit smoke | CI job `e2e-cross-browser` | Not run locally (host libraries unavailable without sudo) | NOT VERIFIED locally | `.github/workflows/verify.yml` |
 | LLM acceptance S1 | `RESULT: PASS` | 1 passed (200.79 s); run 194.2 s | PASS | `runs/` (gitignored); `docs/gate-report-g3.md`, `docs/gate-report-g4.md` |
 | LLM acceptance S2 | `RESULT: PASS` | 1 passed (241.34 s); run 232.7 s | PASS | `runs/` (gitignored); `docs/gate-report-g5.md` |
 | LLM acceptance S3 | `RESULT: PASS` | 1 passed (373.64 s); run 363.6 s (after selector-rule rerun) | PASS | `runs/` (gitignored); `docs/gate-report-g5.md` |
-| Offline verifier | All checks PASS | unit 16.8 s, markdown 0 problems, Mermaid 19/19, browser probe 16.6 s | PASS | `scripts/verify.py` |
+| Offline verifier | All checks PASS | unit 43.4 s with coverage (pytest 17.83 s), markdown 0 problems, Mermaid 21/21, browser probe 14.9 s | PASS | `scripts/verify.py` |
 | Coverage | Measured | 62% of `src/` (797 statements, 305 missed) | PASS (measured) | `coverage.xml` (gitignored) |
 | CI offline-verification | success | success | PASS | GitHub Actions run 52049459970 |
 | CI e2e-scripted | success | success | PASS | GitHub Actions run 52049459970 |

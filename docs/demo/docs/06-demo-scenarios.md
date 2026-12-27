@@ -14,8 +14,8 @@
 ### Live walkthrough
 | Step | Action | Expected result | Evidence |
 |---|---|---|---|
-| 1 | `uv run pytest -m "e2e and smoke" -q` | 3 passed, 60 deselected (~9 s) | terminal output; `tests/e2e/journeys/` |
-| 2 | `uv run pytest -m e2e -q` | 11 passed, 56 deselected (~19 s) | `tests/e2e/`; `tests/e2e/baselines/` |
+| 1 | `uv run pytest -m "e2e and smoke" -q` | 4 passed, 63 deselected (~9–12 s) | terminal output; `tests/e2e/journeys/` |
+| 2 | `uv run pytest -m e2e -q` | 11 passed, 56 deselected (~19–23 s) | `tests/e2e/`; `tests/e2e/baselines/` |
 | 3 | `uv run pytest -m acceptance -k login_demo -q --alluredir=/tmp/allure-acceptance` | 1 passed in ~200–223 s; run ends `RESULT: PASS` | `runs/<ts>.log`; trace zip; Allure results |
 | 4 | `uv run streamlit run ui/app.py` → **Verify a run** | verdict, five checks ✅, step table, trace download | UI; `src/logview.py` |
 | 5 | `uv run python scripts/verify.py --skip-model-probe` | `[PASS]` unit, markdown, browser-probe | `scripts/verify.py` summary |
