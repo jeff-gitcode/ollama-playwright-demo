@@ -178,7 +178,7 @@ uv run pytest -m acceptance -k login_demo -q        # single scenario
 - Each test asserts `RESULT: PASS` plus the five log consistency checks and attaches
   `run.log`, `playwright-trace.zip`, and the failure screenshot (if any) to Allure;
   generate the report with the Allure 3 commands above.
-- Measured on this machine: S1 acceptance test ≈ 3.5–4 min (223 s).
+- Verified through pytest on this machine: S1 207.6 s, S2 457.0 s, S3 373.6 s — all `RESULT: PASS` (S3 needed a rerun after a bare-tag selector rule was added to the prompt).
 
 ## One-command verification and CI
 
@@ -271,7 +271,8 @@ CLI flags: `--scenario FILE` or a positional task string, `--headless`, `--timeo
   actions, reading demo credentials from the page (never from memory), selector hygiene,
   reading dropdown option values before selecting, inspecting links to open a requested
   page, judging RESULT only from observed values, exactly one tool call per turn, and a
-  final line that is exactly `RESULT: PASS` or `RESULT: FAIL`.
+  final line that is exactly `RESULT: PASS` or `RESULT: FAIL`; and never clicking a bare
+  tag selector (selectors are narrowed by text or `data-test`/id).
 - **Guardrail:** `SingleToolCallMiddleware` trims any multi-tool AI message to its first
   call, so browser actions always run sequentially (qwen3 sometimes batches calls).
 - **Lifecycle:** one async Playwright browser per task, always closed (browser + driver)

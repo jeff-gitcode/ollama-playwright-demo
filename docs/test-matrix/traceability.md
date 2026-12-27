@@ -21,3 +21,13 @@
 - Visual baselines: `tests/e2e/baselines/login_page.png`, `tests/e2e/baselines/cart_two_items.png` (Chromium only; `UPDATE_BASELINES=1` re-records; mismatches write `runs/e2e/diff-*.png`).
 - Coverage: `uv run python scripts/verify.py --skip-model-probe --coverage` → `coverage.xml`; measured **62%** of `src/` (797 statements, 305 missed) with the unit suite.
 - Allure report on GitHub Pages: CI job `allure-pages` deploys the scripted E2E report to https://jeff-gitcode.github.io/ollama-playwright-demo/ on master push / manual dispatch.
+
+## LLM exploratory acceptance runs (via pytest + Allure)
+
+| Scenario | Command | Result | Duration |
+|---|---|---|---|
+| S1 `login_demo` | `uv run pytest -m acceptance -k login_demo -q --alluredir=…` | PASS | 207.6 s |
+| S2 `sort_order` | `uv run pytest -m acceptance -k sort_order -q --alluredir=…` | PASS | 457.0 s |
+| S3 `cart_count` | `uv run pytest -m acceptance -k cart_count -q --alluredir=…` | PASS (after rerun) | 373.6 s |
+
+S3's first pytest run (473 s) ended `RESULT: MISSING`: the agent clicked a bare `button` selector (opened the menu) and finished with prose instead of an exact `RESULT:` line. A generic prompt rule was added — never pass a bare tag selector; narrow by text or `data-test`/id — and the rerun passed.

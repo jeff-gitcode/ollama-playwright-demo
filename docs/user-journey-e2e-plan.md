@@ -50,7 +50,7 @@ The E2E suite described here tests the **application journeys** (UJ-001 login, U
 | P3 Evidence | Allure results + traces/screenshots from the scripted suite; traceability matrix | `jeff-release-observability-skill` | Trace on failure, Allure attachments, matrix entries |
 | P4 CI/CD levels | `.github/workflows/verify.yml` job `e2e-scripted` | `jeff-feature-implementation-skill` | PR runs smoke, master runs full regression; LLM acceptance still gated |
 | P5 DoD + approval gates | Checklist below; human approval for AC changes | `jeff-sdlc-orchestrator-skill` | Release review uses the checklist |
-| Closure | UJ-004 checkout, visual baselines, cross-browser CI, coverage, Allure Pages, S2/S3 LLM acceptance re-run | — | All Part VIII open items addressed |
+| Closure | UJ-004 checkout, visual baselines, cross-browser CI, coverage, Allure Pages, LLM acceptance S1–S3 re-run | — | All Part VIII open items addressed; S1 207.6 s, S2 457.0 s, S3 373.6 s PASS via pytest |
 
 ## 5. Test data and environment
 

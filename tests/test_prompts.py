@@ -30,6 +30,7 @@ def test_tool_guidance_present() -> None:
 def test_selector_hygiene_guidance() -> None:
     assert "Never assume an element's HTML tag" in SYSTEM_PROMPT
     assert "do not retry the same selector" in SYSTEM_PROMPT
+    assert "Never pass a bare tag selector" in SYSTEM_PROMPT
     assert "get_elements" in SYSTEM_PROMPT
 
 
