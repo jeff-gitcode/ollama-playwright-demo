@@ -43,6 +43,12 @@ The agent is not tied to SauceDemo — the bundled scenarios are just plain-text
 files. Any HTTP(S) web app works: give it a natural-language goal and it drives Chromium
 with the 9-tool layer, writes a run log, and ends with `RESULT: PASS` or `RESULT: FAIL`.
 
+![General-purpose run in the Streamlit UI: example_domain.md selected, RESULT: PASS, verification checks and step table](docs/assets/general-purpose-usage.png)
+
+*The Streamlit **Run journey** tab after running `scenarios/example_domain.md` against
+<https://example.com/> (qwen3:4b, headless): streamed log, PASS verdict, verification
+checks, and step table. Any scenario file or inline CLI task follows the same flow.*
+
 ### 1. Give it a task
 
 Pass the goal directly on the command line:
@@ -64,8 +70,9 @@ EOF
 uv run python -m src.cli --scenario scenarios/my_app.md --headless
 ```
 
-Scenario files matching `scenarios/*.md` are auto-discovered by the Streamlit and Gradio
-UIs.
+A minimal non-SauceDemo starter is `scenarios/example_domain.md` (shown in the screenshot
+above; it opens <https://example.com/> and checks the heading). Scenario files matching
+`scenarios/*.md` are auto-discovered by the Streamlit and Gradio UIs.
 
 ### 2. Write a goal the agent can verify
 
@@ -489,6 +496,7 @@ without tool calls**, and accepts the RESULT line only when it is that exact lin
 
 | ID | File | Goal | Status |
 |---|---|---|---|
+| General | `scenarios/example_domain.md` | Open example.com and confirm the heading reads "Example Domain" | PASS — 69–78 s, 2 tool calls (headless qwen3:4b) |
 | S1 | `scenarios/login_demo.md` | Open saucedemo, confirm login elements, read the demo account printed on the page, log in with exactly that account | PASS — 3 headed + 1 headless (G-4) · post-change regression PASS 207.4 s |
 | S2 | `scenarios/sort_order.md` | Sort products by Name (A to Z) and verify the names are alphabetically ascending | PASS — 477.3 s, 14 calls (read option values, selected `az`, read 6 names) |
 | S3 | `scenarios/cart_count.md` | Add the first two products, open the cart page, verify two items whose prices match the added products | PASS — 303.0 s, 11 calls (cart page showed `$29.99` + `$9.99`) |
@@ -557,7 +565,7 @@ docs/       current-state-spec.md, target-state-spec.md, implementation-plan.md,
             user-journey-plan.md, user-journey-e2e-plan.md, requirements/,
             user-journeys/, acceptance-criteria/, test-matrix/, lessons-learned.md,
             demo/ (README + 01–11 training docs) · demo-docs-template/ (starter kit) ·
-            user-journey-video-evidence.md · assets/journey-evidence.gif (README GIF)
+            user-journey-video-evidence.md · assets/ (README GIF + UI screenshot)
 runs/       gitignored per-run logs
 ```
 

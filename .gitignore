@@ -34,3 +34,5 @@ htmlcov/
 # Visual baselines (tracked despite the general *.png ignore)
 !tests/e2e/baselines/
 !tests/e2e/baselines/*.png
+# README screenshots under docs/assets
+!docs/assets/*.png
