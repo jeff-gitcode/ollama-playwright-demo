@@ -36,3 +36,4 @@ htmlcov/
 !tests/e2e/baselines/*.png
 # README screenshots under docs/assets
 !docs/assets/*.png
+!docs/assets/screenshots/*.png

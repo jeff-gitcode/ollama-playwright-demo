@@ -238,6 +238,11 @@ Open <http://localhost:8501> in a browser.
   the raw log for download.
 - **About** — a short description of the UI and its requirements.
 
+![Streamlit Verify a run tab: verdict, checks, step table and raw log](docs/assets/screenshots/streamlit-verify.png)
+
+*Streamlit **Verify a run** tab for the `example_domain.md` run; the **Run journey** tab
+is shown in the [general-purpose example](#use-it-on-your-own-web-app-general-purpose).*
+
 The UI needs the same prerequisites as the CLI (Ollama with `qwen3:4b`, Chromium; headed
 mode needs a display such as WSLg). Log parsing lives in `src/logview.py` and is
 unit-tested by `tests/test_logview.py`.
@@ -255,6 +260,14 @@ uv run python ui/gradio_app.py     # http://127.0.0.1:7860
   table, and raw log.
 - Shares `src/logview.py` and the `src/cli.py` subprocess path with the Streamlit app.
 
+![Gradio Run journey tab after a PASS run of example_domain.md](docs/assets/screenshots/gradio-run.png)
+
+*Gradio **Run journey** tab after a PASS run of `scenarios/example_domain.md`.*
+
+![Gradio Verify a run tab: verdict, checks, step table and raw log](docs/assets/screenshots/gradio-verify.png)
+
+*Gradio **Verify a run** tab with the same checks and step table.*
+
 ## Evidence: Playwright trace, screenshot, video
 
 - Every run records a Playwright trace by default: `runs/<ts>-trace.zip` (screenshots +
@@ -266,6 +279,11 @@ uv run python ui/gradio_app.py     # http://127.0.0.1:7860
   screenshot and offers the trace zip for download, and both UIs list the trace path.
 - Open a trace: `uv run python -m playwright show-trace runs/<ts>-trace.zip`.
 
+![Playwright Trace Viewer showing actions, snapshots and assertions from the journey trace](docs/assets/screenshots/playwright-trace-viewer.png)
+
+*Playwright Trace Viewer (`uv run python -m playwright show-trace runs/journey-video/journey-trace.zip`)
+showing the scripted journey's actions, before/after snapshots, and assertions.*
+
 ## Journey evidence video (GIF highlight)
 
 The 10-minute journey evidence video (`runs/journey-video/journey-evidence-video.mp4`, not
@@ -273,6 +291,11 @@ tracked) is condensed to a 36-second highlight covering the scripted UJ-001…UJ
 journey, the live LLM agent run, and the 8-surface evidence tour:
 
 ![Journey evidence GIF: scripted journey, live LLM agent run, and 8 evidence surfaces](docs/assets/journey-evidence.gif)
+
+The recording also writes a self-contained overview page (`runs/journey-video/index.html`)
+with the video player, chapters, journey steps, live-agent verdict, and surface table:
+
+![Journey evidence overview page with video player and evidence tables](docs/assets/screenshots/journey-evidence-overview.png)
 
 Full recording details: [`docs/user-journey-video-evidence.md`](docs/user-journey-video-evidence.md).
 
@@ -315,6 +338,11 @@ npx --yes allure@3.34.1 open allure-report
 - Uses Allure 3 (`allure@3.34.1`, Node-based, no Java). Generated `allure-results/` and
   `allure-report/` are gitignored.
 
+![Allure 3 report result page: passed journey evidence test with steps, parameters, labels and attachments](docs/assets/screenshots/allure-report.png)
+
+*Allure 3 result detail from the journey evidence report (`runs/journey-video/allure-report/index.html`):
+one passed result with the video, trace, screenshots, and manifest attached.*
+
 ## Grafana dashboard (Prometheus metrics)
 
 ```bash
@@ -333,6 +361,14 @@ docker compose -f deploy/grafana/docker-compose.yml down
   host; the exporter binds `0.0.0.0` so Prometheus (in Docker) can scrape
   `host.docker.internal:8100`.
 
+![Grafana UI Journey Evidence dashboard fed by the Prometheus exporter](docs/assets/screenshots/grafana-dashboard.png)
+
+*Grafana **UI Journey Evidence** dashboard (`:3300`, kiosk view).*
+
+![Prometheus graph page for journey_runs_total](docs/assets/screenshots/prometheus-query.png)
+
+*Prometheus query for `journey_runs_total` (`:9190`).*
+
 ## LLM observability (Arize Phoenix, optional)
 
 ```bash
@@ -349,6 +385,10 @@ PHOENIX_COLLECTOR_ENDPOINT=http://127.0.0.1:6006/v1/traces \
 - The extra is not installed by default and is heavy; Phoenix startup takes ~100 s on
   this `/mnt/d` mount. Phoenix ships a `pytest11` plugin that hangs pytest startup
   here, so `pyproject.toml` sets `addopts = "-p no:phoenix"`.
+
+![Arize Phoenix Projects page with exported agent traces](docs/assets/screenshots/phoenix-ui.png)
+
+*Arize Phoenix UI (`:6006`) with the project holding the exported OpenInference traces.*
 
 ## Tracking and auditing a journey
 
@@ -390,6 +430,11 @@ uv run python scripts/verify.py --skip-model-probe \
   repository variable `ENABLE_ACCEPTANCE=true` and a self-hosted GPU runner (hosted
   runners cannot run `qwen3:4b` in reasonable time); it runs `pytest -m acceptance` and
   uploads `allure-results`.
+
+![GitHub Actions workflow runs for the verify workflow](docs/assets/screenshots/github-actions.png)
+
+*GitHub Actions workflow runs (`.github/workflows/verify.yml`), including the
+cross-browser and Allure Pages jobs.*
 
 ## Scripted E2E journeys (pytest-playwright)
 
@@ -435,6 +480,11 @@ uv run pytest -m e2e --alluredir=allure-results -q
   `e2e-scripted` (smoke on PR / full on master), `e2e-cross-browser` (manual/tag),
   `allure-pages` (master → https://jeff-gitcode.github.io/ollama-playwright-demo/),
   `acceptance-journeys` (opt-in GPU runner).
+
+![GitHub Pages Allure report: 13 scripted E2E results, 12 passed and 1 skipped](docs/assets/screenshots/github-pages-allure.png)
+
+*GitHub Pages Allure report published by the `allure-pages` workflow job
+(<https://jeff-gitcode.github.io/ollama-playwright-demo/>).*
 
 ## Lessons learned
 
@@ -565,7 +615,7 @@ docs/       current-state-spec.md, target-state-spec.md, implementation-plan.md,
             user-journey-plan.md, user-journey-e2e-plan.md, requirements/,
             user-journeys/, acceptance-criteria/, test-matrix/, lessons-learned.md,
             demo/ (README + 01–11 training docs) · demo-docs-template/ (starter kit) ·
-            user-journey-video-evidence.md · assets/ (README GIF + UI screenshot)
+            user-journey-video-evidence.md · assets/ (README GIF, screenshot, screenshots/)
 runs/       gitignored per-run logs
 ```
 
