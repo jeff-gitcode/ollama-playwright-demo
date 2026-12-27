@@ -109,6 +109,16 @@ uv run python ui/gradio_app.py     # http://127.0.0.1:7860
   screenshot and offers the trace zip for download, and both UIs list the trace path.
 - Open a trace: `uv run python -m playwright show-trace runs/<ts>-trace.zip`.
 
+## Journey evidence video (GIF highlight)
+
+The 10-minute journey evidence video (`runs/journey-video/journey-evidence-video.mp4`, not
+tracked) is condensed to a 36-second highlight covering the scripted UJ-001…UJ-004
+journey, the live LLM agent run, and the 8-surface evidence tour:
+
+![Journey evidence GIF: scripted journey, live LLM agent run, and 8 evidence surfaces](docs/assets/journey-evidence.gif)
+
+Full recording details: [`docs/user-journey-video-evidence.md`](docs/user-journey-video-evidence.md).
+
 ## Allure 3 report
 
 ```bash
