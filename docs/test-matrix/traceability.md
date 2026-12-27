@@ -6,6 +6,7 @@
 | REQ-002 | `docs/user-journeys/UJ-002-sort-order.md` | AC-002.1 (smoke), AC-002.2 (regression) in `docs/acceptance-criteria/UJ-002-sort-order.md` | `tests/e2e/journeys/test_uj_002_sort_order.py` | `scenarios/sort_order.md` (S2) | same |
 | REQ-003 | `docs/user-journeys/UJ-003-cart-count.md` | AC-003.1 (smoke), AC-003.2 (regression) in `docs/acceptance-criteria/UJ-003-cart-count.md` | `tests/e2e/journeys/test_uj_003_cart_count.py` | `scenarios/cart_count.md` (S3) | same |
 | REQ-004 | `docs/user-journeys/UJ-004-checkout-total.md` | AC-004.1 (smoke), AC-004.2 (regression) in `docs/acceptance-criteria/UJ-004-checkout-total.md` | `tests/e2e/journeys/test_uj_004_checkout_total.py` | `scenarios/checkout_total.md` (S4, excluded from LLM suite) | same |
+| REQ-005 | `docs/user-journeys/UJ-005-sort-persists-after-add.md` | AC-005.1 (regression) in `docs/acceptance-criteria/UJ-005-sort-persists-after-add.md` | `tests/e2e/journeys/test_uj_005_sort_persists.py` | none (scripted only) | Playwright trace on failure, screenshot on failure, Allure result, CI `allure-results` artifact |
 
 ## CI pipeline levels (from `docs/user-journey-plan.md` §5)
 

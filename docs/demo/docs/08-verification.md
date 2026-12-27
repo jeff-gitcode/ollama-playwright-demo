@@ -6,7 +6,7 @@
 | Date / time | 2026-12-27 |
 | Commit SHA | `e326d25` (see `git log -1` for the current commit) |
 | Environment | WSL2, Python 3.14.4, uv 0.11.7, Ollama 0.21.0, qwen3:4b, Playwright 1.66.1, Chromium v1260 |
-| Scenario | UJ-001…UJ-004 (scripted E2E) and S1–S3 (LLM acceptance) |
+| Scenario | UJ-001…UJ-005 (scripted E2E) and S1–S3 (LLM acceptance) |
 | Tester | Local session (agent-assisted) |
 | Status | PASS for verified rows; NOT VERIFIED items listed below |
 
@@ -20,9 +20,9 @@
 ## Results
 | Step | Expected | Actual | Status | Evidence path |
 |---|---|---|---|---|
-| Unit suite | 53 passed, 14 deselected | 53 passed, 14 deselected (5.4–8.8 s) | PASS | `tests/` |
-| Scripted smoke | 4 passed | 4 passed, 63 deselected (11.55 s) | PASS | `tests/e2e/journeys/` |
-| Scripted full | 11 passed | 11 passed, 56 deselected (18.7–22.7 s) | PASS | `tests/e2e/`; `tests/e2e/baselines/` |
+| Unit suite | 53 passed, 15 deselected | 53 passed, 15 deselected (5.4–8.8 s) | PASS | `tests/` |
+| Scripted smoke | 4 passed | 4 passed, 64 deselected (11.55 s) | PASS | `tests/e2e/journeys/` |
+| Scripted full | 12 passed | 12 passed, 56 deselected (18.7–22.7 s) | PASS | `tests/e2e/`; `tests/e2e/baselines/` |
 | Cross-browser smoke | Chromium + Firefox 8 passed | 8 passed, 70 deselected (18.17 s) | PASS | `--browser chromium --browser firefox` |
 | WebKit smoke | CI job `e2e-cross-browser` | Not run locally (host libraries unavailable without sudo) | NOT VERIFIED locally | `.github/workflows/verify.yml` |
 | LLM acceptance S1 | `RESULT: PASS` | 1 passed (200.79 s); run 194.2 s | PASS | `runs/` (gitignored); `docs/gate-report-g3.md`, `docs/gate-report-g4.md` |

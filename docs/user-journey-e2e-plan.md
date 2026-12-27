@@ -10,7 +10,7 @@
 | Kind | Document | IDs | Meaning |
 |---|---|---|---|
 | Tool-user journeys | `docs/system-architecture.md` Part III | J1–J8 | How an engineer sets up, runs, diagnoses, authors, maintains and audits journeys with this repo's tooling |
-| Application journeys (E2E target) | this plan + `docs/user-journeys/` | UJ-001…UJ-004 | What the application under test (SauceDemo practice site) must do for a user |
+| Application journeys (E2E target) | this plan + `docs/user-journeys/` | UJ-001…UJ-005 | What the application under test (SauceDemo practice site) must do for a user |
 
 The E2E suite described here tests the **application journeys** (UJ-001 login, UJ-002 sort order, UJ-003 cart count) using the **tooling and evidence model** described in `system-architecture.md` (Part VI traces/screenshots, Allure, Part VII CI). The LLM-agent layer (`tests/acceptance/test_scenarios.py`, S1–S3) stays as an exploratory, opt-in layer; deterministic scripted tests own the CI gates.
 

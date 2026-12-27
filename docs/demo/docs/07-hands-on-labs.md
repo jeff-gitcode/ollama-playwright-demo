@@ -11,7 +11,7 @@
 3. Run `uv run pytest -m e2e -q` and `uv run python scripts/verify.py --skip-model-probe`.
 
 ### Checkpoints
-- [ ] The new test passes in `uv run pytest -m e2e -q` (expected total 12 passed once one test is added: 11 + 1 — verify the actual count)
+- [ ] The new test passes in `uv run pytest -m e2e -q` (expected total 13 passed once one test is added: 12 + 1 — verify the actual count)
 - [ ] `docs/test-matrix/traceability.md` links REQ-005 → UJ-005 → AC → test
 
 ### Stretch exercise

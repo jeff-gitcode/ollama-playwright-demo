@@ -10,7 +10,7 @@ By the end, learners can:
 3. Explain how the result is verified.
 
 ## Scope
-**Included:** local agent runner CLI, nine-tool Playwright layer, Streamlit and Gradio dashboards, deterministic scripted E2E journeys UJ-001…UJ-004, opt-in LLM acceptance scenarios S1–S3, evidence tooling (Allure 3, Grafana/Prometheus, Arize Phoenix, Playwright traces), GitHub Actions CI, and the requirement→test traceability matrix.
+**Included:** local agent runner CLI, nine-tool Playwright layer, Streamlit and Gradio dashboards, deterministic scripted E2E journeys UJ-001…UJ-005, opt-in LLM acceptance scenarios S1–S3, evidence tooling (Allure 3, Grafana/Prometheus, Arize Phoenix, Playwright traces), GitHub Actions CI, and the requirement→test traceability matrix.
 
 **Excluded:** release gating by the LLM agent, pixel/millisecond assertions, money or permission hard checks, production deployment, and Windows-native execution (NOT VERIFIED; all verified runs used WSL2).
 
@@ -30,7 +30,7 @@ By the end, learners can:
 | Prometheus exporter | Serve journey metrics from run logs | `src/metrics.py`, `scripts/metrics_exporter.py` |
 | Grafana stack | Prometheus + Grafana compose, provisioning, 8-panel dashboard | `deploy/grafana/` |
 | LLM observability | Optional OpenTelemetry / Arize Phoenix tracing | `src/telemetry.py` |
-| Scripted E2E suite | Deterministic pytest-playwright journeys UJ-001…UJ-004 | `tests/e2e/` |
+| Scripted E2E suite | Deterministic pytest-playwright journeys UJ-001…UJ-005 | `tests/e2e/` |
 | LLM acceptance suite | Opt-in pytest scenarios S1–S3 with Allure attachments | `tests/acceptance/` |
 | One-command verifier | pytest + Markdown + Mermaid + browser/model probes + coverage | `scripts/verify.py` |
 | CI workflow | Offline verification, scripted E2E, cross-browser, Allure Pages, gated acceptance | `.github/workflows/verify.yml` |

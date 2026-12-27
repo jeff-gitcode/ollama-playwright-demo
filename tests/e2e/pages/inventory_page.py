@@ -28,6 +28,9 @@ class InventoryPage:
     def sort_by(self, value: str) -> None:
         self.sort_select.select_option(value)
 
+    def sort_value(self) -> str:
+        return self.sort_select.input_value()
+
     def product_names(self) -> list[str]:
         return [name.strip() for name in self.item_names.all_inner_texts()]
 
