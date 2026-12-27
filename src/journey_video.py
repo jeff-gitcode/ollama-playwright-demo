@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import re
+import wave
 import shutil
 import signal
 import subprocess
@@ -63,6 +65,8 @@ class SurfaceResult:
     title: str = ""
     detail: str = ""
     screenshot: str | None = None
+    started_at: float = 0.0
+    duration_s: float = 0.0
 
 
 def run_recorded_journey(
@@ -411,6 +415,7 @@ def record_evidence_tour(
         ("github-actions", "https://github.com/jeff-gitcode/ollama-playwright-demo/actions", _surface_actions),
     ]
     results: list[SurfaceResult] = []
+    tour_start = time.perf_counter()
     with sync_playwright() as pw:
         browser = pw.chromium.launch(headless=headless)
         context = browser.new_context(
@@ -434,6 +439,8 @@ def record_evidence_tour(
                     title=page.title(),
                     detail=detail,
                     screenshot=str(shot),
+                    started_at=round(t0 - tour_start, 2),
+                    duration_s=round(time.perf_counter() - t0, 2),
                 )
             except Exception as exc:  # noqa: BLE001
                 try:
@@ -448,6 +455,8 @@ def record_evidence_tour(
                     title="",
                     detail=f"{type(exc).__name__}: {str(exc).splitlines()[0][:160]}",
                     screenshot=shot_path,
+                    started_at=round(t0 - tour_start, 2),
+                    duration_s=round(time.perf_counter() - t0, 2),
                 )
             print(f"[tour] {name}: {'OK' if res.ok else 'FAIL'} ({time.perf_counter() - t0:.1f}s) {res.detail[:90]}")
             results.append(res)
@@ -463,8 +472,9 @@ def record_live_agent_journey(
     streamlit_url: str = "http://127.0.0.1:8511/",
     scenario: str = "login_demo.md",
     headless: bool = True,
-    poll_s: float = 4.0,
+    poll_s: float = 2.0,
     max_wait_s: float = 600.0,
+    screenshot_interval_s: float = 10.0,
 ) -> tuple[dict, str]:
     """Drive the Streamlit Run journey tab for a live LLM agent run and record it.
 
@@ -505,6 +515,11 @@ def record_live_agent_journey(
             except Exception:
                 pass
             elapsed = time.perf_counter() - started
+            # Follow the growing log so the recording shows every detail.
+            try:
+                page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+            except Exception:
+                pass
             if elapsed >= next_shot - started:
                 index += 1
                 shot = shots / f"live-{index:02d}.png"
@@ -513,7 +528,7 @@ def record_live_agent_journey(
                     screenshots.append(str(shot))
                 except Exception:
                     pass
-                next_shot = time.perf_counter() + 12.0
+                next_shot = time.perf_counter() + screenshot_interval_s
             if "Journey finished" in body or "Latest run" in body:
                 finished = True
                 break
@@ -784,6 +799,12 @@ def build_video_allure_result(
     attach = _copy_attach(out_dir, video_path.parent / "evidence-manifest.json", "evidence-manifest.json", "application/json", "evidence-manifest.json")
     if attach:
         attachments.append(attach)
+    for key in ("srt", "vtt"):
+        sub = (manifest.get("video", {}).get("subtitles") or {}).get(key)
+        if sub:
+            attach = _copy_attach(out_dir, sub, f"subtitles.{key}", "text/plain", f"journey-evidence.{key}")
+            if attach:
+                attachments.append(attach)
 
     uid = str(uuid.uuid4())
     payload = {
@@ -813,3 +834,194 @@ def build_video_allure_result(
     }
     (out_dir / f"{uid}-result.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
     return payload
+
+
+# --------------------------------------------------------------------------- #
+# Subtitles and voice narration
+# --------------------------------------------------------------------------- #
+
+@dataclass
+class Caption:
+    start: float
+    end: float
+    text: str
+
+
+def _srt_time(seconds: float) -> str:
+    ms = int(round(seconds * 1000))
+    h, ms = divmod(ms, 3600_000)
+    m, ms = divmod(ms, 60_000)
+    s, ms = divmod(ms, 1000)
+    return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
+
+
+def write_subtitles(captions: list[Caption], out_dir: Path, stem: str = "journey-evidence") -> tuple[Path, Path]:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    srt = out_dir / f"{stem}.srt"
+    vtt = out_dir / f"{stem}.vtt"
+    lines = []
+    for i, c in enumerate(captions, 1):
+        lines.append(f"{i}\n{_srt_time(c.start)} --> {_srt_time(c.end)}\n{c.text}\n")
+    srt.write_text("\n".join(lines), encoding="utf-8")
+    vlines = ["WEBVTT", ""]
+    for c in captions:
+        vlines.append(f"{_srt_time(c.start).replace(',', '.')} --> {_srt_time(c.end).replace(',', '.')}\n{c.text}\n")
+    vtt.write_text("\n".join(vlines), encoding="utf-8")
+    return srt, vtt
+
+
+def _clean(text: str, limit: int = 110) -> str:
+    text = " ".join(str(text).split())
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def build_captions(
+    manifest: dict, clip_durations: list[float], pad_used: bool = False
+) -> list[Caption]:
+    """Build chapter/step captions aligned to the concatenated clip timeline."""
+    caps: list[Caption] = []
+    jd = clip_durations[0] if clip_durations else 0.0
+    for step in manifest["journey"]["steps"]:
+        start = max(0.0, float(step["started_at"]))
+        end = min(jd, start + max(2.5, float(step["duration_s"]) + 5.0))
+        text = f"{step['index']}. {step['name']} — {step['detail']}"
+        caps.append(Caption(start, end, _clean(text)))
+
+    idx = 1
+    if manifest.get("live_agent"):
+        ld = clip_durations[idx]; offset = sum(clip_durations[:idx]); idx += 1
+        la = manifest["live_agent"]
+        caps.append(Caption(offset + 0.5, offset + 7.0,
+                            _clean(f"2. Live LLM agent journey — Streamlit Run tab ({la.get('scenario')})")))
+        t = 25.0
+        while t < ld - 8.0:
+            caps.append(Caption(offset + t, offset + t + 6.0,
+                                f"Agent working… {int(t)}s elapsed — watch the heartbeat and log"))
+            t += 25.0
+        caps.append(Caption(offset + max(0.0, ld - 7.0), offset + ld,
+                            _clean(f"Live agent finished: RESULT: {la.get('verdict')} in {la.get('duration_s')}s")))
+
+    if manifest.get("surfaces"):
+        offset = sum(clip_durations[:idx]); idx += 1
+        for s in manifest["surfaces"]:
+            start = offset + float(s.get("started_at", 0.0))
+            end = start + max(2.0, float(s.get("duration_s", 10.0)))
+            status = "OK" if s.get("ok") else "FAILED"
+            caps.append(Caption(start, end, _clean(f"3. Evidence surface: {s['name']} ({status}) — {s['detail']}")))
+
+    if pad_used and len(clip_durations) > idx:
+        offset = sum(clip_durations[:idx])
+        caps.append(Caption(offset + 0.5, offset + max(2.0, clip_durations[idx] - 0.5),
+                            "4. Summary of connected evidence — video, screenshots, trace, manifest and Allure report"))
+
+    caps.sort(key=lambda c: c.start)
+    for i, c in enumerate(caps):
+        c.start = max(0.0, c.start)
+        if i + 1 < len(caps):
+            c.end = min(c.end, caps[i + 1].start - 0.05)
+        if c.end <= c.start + 0.3:
+            c.end = c.start + 0.3
+    return caps
+
+
+async def _synth_all(captions: list[Caption], voice: str, work: Path) -> None:
+    import edge_tts
+
+    sem = asyncio.Semaphore(4)
+
+    async def one(i: int, text: str) -> None:
+        async with sem:
+            await edge_tts.Communicate(text, voice).save(str(work / f"cap-{i:03d}.mp3"))
+
+    await asyncio.gather(*(one(i, c.text) for i, c in enumerate(captions)))
+
+
+def synthesize_narration(
+    captions: list[Caption],
+    video_duration: float,
+    out_dir: Path,
+    voice: str = "en-US-AriaNeural",
+) -> Path:
+    """Synthesize speech per caption with edge-tts and assemble a timeline-aligned WAV."""
+    out_dir = Path(out_dir)
+    work = out_dir / "narration"
+    work.mkdir(parents=True, exist_ok=True)
+    asyncio.run(_synth_all(captions, voice, work))
+    sample_rate = 24000
+    timeline = bytearray()
+    cursor = 0.0
+    for i, cap in enumerate(captions):
+        mp3 = work / f"cap-{i:03d}.mp3"
+        wav = work / f"cap-{i:03d}.wav"
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(mp3), "-ac", "1", "-ar", str(sample_rate),
+                        "-sample_fmt", "s16", str(wav)], check=True)
+        with wave.open(str(wav), "rb") as w:
+            frames = w.readframes(w.getnframes())
+            dur = w.getnframes() / float(w.getframerate())
+        window = max(0.8, cap.end - cap.start)
+        if dur > window:
+            factor = min(2.0, dur / window)
+            sped = work / f"cap-{i:03d}-fast.wav"
+            subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(wav), "-filter:a", f"atempo={factor:.3f}",
+                            str(sped)], check=True)
+            with wave.open(str(sped), "rb") as w:
+                frames = w.readframes(w.getnframes())
+        start_samp = int(cap.start * sample_rate)
+        cursor_samp = int(cursor * sample_rate)
+        if start_samp > cursor_samp:
+            timeline.extend(b"\x00\x00" * (start_samp - cursor_samp))
+        timeline.extend(frames)
+        cursor = max(cursor, len(timeline) / 2.0 / sample_rate)
+    total_samp = int(video_duration * sample_rate)
+    cur_samp = len(timeline) // 2
+    if total_samp > cur_samp:
+        timeline.extend(b"\x00\x00" * (total_samp - cur_samp))
+    else:
+        timeline = timeline[: total_samp * 2]
+    narration = out_dir / "narration.wav"
+    with wave.open(str(narration), "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(sample_rate)
+        w.writeframes(bytes(timeline))
+    return narration
+
+
+def mux_narration_and_subtitles(
+    video: Path, narration: Path, srt: Path, out_mp4: Path, work_dir: Path
+) -> Path:
+    """Burn the SRT into the video and add the narration audio track."""
+    out_mp4 = Path(out_mp4)
+    style = "FontName=DejaVu Sans,FontSize=18,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=1,Shadow=0"
+    cmd = [
+        "ffmpeg", "-y", "-v", "error",
+        "-i", str(Path(video).resolve()),
+        "-i", str(Path(narration).resolve()),
+        "-vf", f"subtitles={srt.name}:force_style='{style}'",
+        "-map", "0:v:0", "-map", "1:a:0",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "30", "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-b:a", "96k", "-shortest", "-movflags", "+faststart",
+        str(out_mp4.resolve()),
+    ]
+    proc = subprocess.run(cmd, cwd=str(Path(work_dir).resolve()), capture_output=True, text=True)
+    if proc.returncode != 0 or not out_mp4.exists():
+        raise RuntimeError(f"ffmpeg mux failed: {proc.stderr[-400:]}")
+    return out_mp4
+
+
+def audio_stream_info(path: str | Path) -> dict:
+    ffprobe = shutil.which("ffprobe")
+    if not ffprobe:
+        return {"has_audio": False}
+    proc = subprocess.run(
+        [ffprobe, "-v", "error", "-select_streams", "a:0", "-show_entries",
+         "stream=codec_name,sample_rate,channels", "-of", "json", str(path)],
+        capture_output=True, text=True,
+    )
+    try:
+        streams = json.loads(proc.stdout).get("streams") or []
+        if streams:
+            s = streams[0]
+            return {"has_audio": True, "codec": s.get("codec_name"), "sample_rate": s.get("sample_rate"),
+                    "channels": s.get("channels")}
+    except Exception:
+        pass
+    return {"has_audio": False}

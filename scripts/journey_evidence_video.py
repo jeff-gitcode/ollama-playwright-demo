@@ -33,14 +33,19 @@ if str(ROOT) not in sys.path:
 
 from src.journey_video import (  # noqa: E402
     _Service,
+    audio_stream_info,
+    build_captions,
     build_video_allure_result,
     combine_videos,
+    mux_narration_and_subtitles,
     record_evidence_tour,
     record_live_agent_journey,
     record_summary_dwell,
     run_recorded_journey,
+    synthesize_narration,
     verify_video,
     video_duration_s,
+    write_subtitles,
 )
 
 PHOENIX_ENDPOINT = "http://127.0.0.1:6006/v1/traces"
@@ -144,11 +149,13 @@ def _write_index(out_dir: Path, manifest: dict, video_name: str) -> None:
         )
     clips = "".join(f"<li>{Path(c).name}</li>" for c in manifest["video"].get("clips", []))
     summary_link = " · summary: <a href='summary.html'>summary.html</a>" if (out_dir / "summary.html").exists() else ""
+    subs = manifest["video"].get("subtitles") or {}
+    audio_flag = (manifest["video"].get("audio") or {}).get("has_audio")
     html = f"""<!doctype html><html><head><meta charset="utf-8"><title>Journey Evidence Video</title>
 <style>{_common_css()} video{{width:100%;max-width:1000px}}</style></head><body>
 <h1>Journey Evidence Video — connected live evidence</h1>
-<p>Generated {manifest['generated_at_utc']} · commit {manifest['commit']} · video: {verify.get('width')}x{verify.get('height')} {verify.get('codec')} {verify.get('duration_s')}s ({verify.get('size_bytes')} bytes) · video verified: <b>{verify.get('ok')}</b> · min duration met: <b>{manifest['video'].get('min_duration_met')}</b></p>
-<video controls src="{video_name}"></video>
+<p>Generated {manifest['generated_at_utc']} · commit {manifest['commit']} · video: {verify.get('width')}x{verify.get('height')} {verify.get('codec')} {verify.get('duration_s')}s ({verify.get('size_bytes')} bytes) · video verified: <b>{verify.get('ok')}</b> · min duration met: <b>{manifest['video'].get('min_duration_met')}</b> · narration: {subs.get('voice')} ({subs.get('captions')} captions) · audio: <b>{audio_flag}</b> · subtitles: <a href="journey-evidence.srt">SRT</a> / <a href="journey-evidence.vtt">VTT</a></p>
+<video controls src="{video_name}"><track kind="subtitles" src="journey-evidence.srt" srclang="en" label="English" default></video>
 <p>Allure 3 report: <a href="allure-report/index.html">allure-report/index.html</a> · manifest: <a href="evidence-manifest.json">evidence-manifest.json</a> · trace: <a href="journey-trace.zip">journey-trace.zip</a>{summary_link}</p>
 <h2>Chapters / clips</h2><ol>{clips}</ol>
 <h2>1. Scripted journey (UJ-001…UJ-004)</h2><ol>{_step_items(manifest['journey']['steps'])}</ol>
@@ -164,11 +171,13 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out-dir", default=str(ROOT / "runs" / "journey-video"))
     parser.add_argument("--min-duration", type=float, default=600.0, help="Minimum video length in seconds (default 600 = 10 min)")
-    parser.add_argument("--dwell", type=float, default=30.0, help="Seconds to scroll on each evidence surface")
+    parser.add_argument("--dwell", type=float, default=40.0, help="Seconds to scroll on each evidence surface")
+    parser.add_argument("--voice", default="en-US-AriaNeural", help="edge-tts voice for narration")
     parser.add_argument("--step-pause", type=float, default=6.0, help="Pause after each scripted journey step")
     parser.add_argument("--live-scenario", default="login_demo.md", help="Scenario for the live Streamlit agent run")
     parser.add_argument("--no-live-agent", action="store_true", help="Skip the live LLM agent chapter")
     parser.add_argument("--skip-tour", action="store_true", help="Skip the live evidence surface tour")
+    parser.add_argument("--live-phoenix", action="store_true", help="Enable Phoenix tracing for the live LLM run (adds ~110 s import time)")
     args = parser.parse_args()
 
     out_dir = Path(args.out_dir)
@@ -196,7 +205,7 @@ def main() -> int:
              "--server.headless", "true", "--server.port", "8511",
              "--browser.gatherUsageStats", "false"],
             "http://127.0.0.1:8511/_stcore/health",
-            env={"PHOENIX_COLLECTOR_ENDPOINT": PHOENIX_ENDPOINT},
+            env=({"PHOENIX_COLLECTOR_ENDPOINT": PHOENIX_ENDPOINT} if args.live_phoenix else None),
         ),
         _Service(
             "gradio", "http://127.0.0.1:7860/",
@@ -259,7 +268,9 @@ def main() -> int:
         "live_agent": live,
         "surfaces": [asdict(s) for s in tour],
     }
+    pad_used = False
     if duration < args.min_duration:
+        pad_used = True
         need = args.min_duration - duration + 3.0
         print(f"recording summary dwell for {need:.1f}s to reach {args.min_duration:.0f}s")
         _write_summary(out_dir, manifest)
@@ -269,15 +280,41 @@ def main() -> int:
         duration = video_duration_s(combined)
     print(f"final combined duration: {duration:.1f}s")
 
-    print("=== 5. verify video + Allure report ===")
+    print("=== 5. subtitles + voice narration + verify ===")
+    clip_durations = [video_duration_s(c) for c in clips]
+    captions = build_captions(manifest, clip_durations, pad_used=pad_used)
+    srt, vtt = write_subtitles(captions, out_dir)
+    narration = synthesize_narration(captions, duration, out_dir, voice=args.voice)
+    silent = out_dir / "journey-evidence-video-silent.mp4"
+    if silent.exists():
+        silent.unlink()
+    shutil.move(str(combined), str(silent))
+    combined = mux_narration_and_subtitles(
+        silent, narration, srt, out_dir / "journey-evidence-video.mp4", out_dir
+    )
+    duration = video_duration_s(combined)
     video_ok = verify_video(combined, out_dir / "frames")
+    audio = audio_stream_info(combined)
+    video_ok["has_audio"] = audio.get("has_audio", False)
+    if not audio.get("has_audio"):
+        video_ok["errors"].append("no audio stream in narrated video")
+        video_ok["ok"] = False
     min_met = duration >= args.min_duration
     if not min_met:
         video_ok["errors"].append(f"duration {duration:.1f}s < minimum {args.min_duration:.0f}s")
         video_ok["ok"] = False
-    print(json.dumps({k: video_ok.get(k) for k in ("ok", "duration_s", "width", "height", "codec", "size_bytes", "distinct_frames", "errors")}, indent=2))
+    print(json.dumps({k: video_ok.get(k) for k in ("ok", "duration_s", "width", "height", "codec", "size_bytes", "distinct_frames", "has_audio", "errors")}, indent=2))
+    print(f"captions: {len(captions)} | voice: {args.voice} | audio: {audio}")
 
-    manifest["video"] = {"clips": clips, "combined": str(combined), "verification": video_ok, "min_duration_met": min_met}
+    manifest["video"] = {
+        "clips": clips,
+        "combined": str(combined),
+        "silent_video": str(silent),
+        "verification": video_ok,
+        "min_duration_met": min_met,
+        "audio": audio,
+        "subtitles": {"srt": str(srt), "vtt": str(vtt), "voice": args.voice, "captions": len(captions)},
+    }
     (out_dir / "evidence-manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
 
     payload = build_video_allure_result(
@@ -296,6 +333,7 @@ def main() -> int:
     print(f"live agent: {'skipped' if live is None else (live['verdict'] + ' ' + str(live['duration_s']) + 's ok=' + str(live['ok']))}")
     print(f"surfaces: {surfaces_ok}/{len(tour)} OK")
     print(f"video: {combined} ({video_ok.get('duration_s')}s, ok={video_ok.get('ok')}, min_duration_met={min_met})")
+    print(f"subtitles: {srt} | {vtt} | voice={args.voice} ({len(captions)} captions) | audio={audio}")
     print(f"allure: {out_dir / 'allure-report' / 'index.html'} (ok={allure_ok}, result status={payload['status']})")
     print("serve: http://127.0.0.1:8099/runs/journey-video/index.html | .../journey-evidence-video.mp4 | .../allure-report/index.html")
     ok = video_ok.get("ok") and journey_ok and live_ok and tour_ok and allure_ok
