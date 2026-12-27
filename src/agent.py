@@ -115,7 +115,6 @@ def build_agent(llm: ChatOllama, tools: list):
 async def run_task(task: str, settings: Settings | None = None) -> RunResult:
     """Run one natural-language UI task and return its parsed RESULT."""
     settings = settings or Settings.from_env()
-    observability = setup_observability()
     runs_dir = Path(settings.runs_dir)
     runs_dir.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
@@ -163,6 +162,9 @@ async def run_task(task: str, settings: Settings | None = None) -> RunResult:
         f"recursion_limit: {settings.recursion_limit}"
     )
     log(f"# started_at_utc: {stamp}")
+    # Enable optional observability after the header so slow imports (Phoenix) never
+    # delay the first visible log lines.
+    observability = setup_observability()
     if observability:
         log("# observability: phoenix")
 

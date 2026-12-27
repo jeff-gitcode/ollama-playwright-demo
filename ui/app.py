@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import json
 import os
+import queue
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -78,14 +80,35 @@ def run_journey(
     )
     lines: list[str] = []
     box = st.empty()
-    last_flush = 0.0
     assert proc.stdout is not None
-    for raw_line in proc.stdout:
-        lines.append(raw_line.rstrip("\n"))
+    line_queue: "queue.Queue[str | None]" = queue.Queue()
+
+    def _reader() -> None:
+        assert proc.stdout is not None
+        for raw_line in proc.stdout:
+            line_queue.put(raw_line.rstrip("\n"))
+        line_queue.put(None)  # end-of-stream marker
+
+    threading.Thread(target=_reader, name="journey-log-reader", daemon=True).start()
+    started_at = time.monotonic()
+    last_ui = 0.0
+    while True:
+        try:
+            item = line_queue.get(timeout=0.5)
+            if item is None:
+                break
+            lines.append(item)
+        except queue.Empty:
+            pass
         now = time.monotonic()
-        if now - last_flush >= 0.25:
-            box.code("\n".join(lines[-120:]), language="text")
-            last_flush = now
+        if now - last_ui >= 1.0:
+            elapsed = now - started_at
+            heartbeat = (
+                f"[{elapsed:5.0f}s] waiting for the model… "
+                f"{len(lines)} log line(s) received"
+            )
+            box.code("\n".join(lines[-120:] + [heartbeat]), language="text")
+            last_ui = now
     code = proc.wait()
     box.code("\n".join(lines[-200:]), language="text")
 

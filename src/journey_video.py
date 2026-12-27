@@ -296,6 +296,13 @@ class _Service:
                 os.killpg(self.proc.pid, signal.SIGTERM)
             except Exception:
                 pass
+            try:
+                self.proc.wait(timeout=5)
+            except Exception:
+                try:
+                    os.killpg(self.proc.pid, signal.SIGKILL)
+                except Exception:
+                    pass
             self.proc = None
 
 

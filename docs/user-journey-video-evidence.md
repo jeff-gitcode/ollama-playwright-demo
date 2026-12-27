@@ -1,7 +1,7 @@
 # Journey Evidence Video — connected live evidence for UJ-001…UJ-004
 
 - **Date:** 2026-12-27
-- **Status:** implemented and verified — combined video is **639.16 s (10 min 39 s)**, 1280×720 H.264, 7.4 MB
+- **Status:** implemented and verified — combined video is **605.72 s (10 min 6 s)**, 1280×720 H.264, 7.8 MB
 - **Skill note:** no `jeff-user-journey-video` skill exists in the installed skill set or the public skills registry. This pipeline follows the closest guidance: `jeff-agent-replay-skill` (trace → replay → generated spec → assertions, stated coverage), `jeff-playwright-e2e-skill` (recordings are evidence: counts, duration, sampled frames) and the registry's `ikatkov/agent-skills@record-web-journey` concept.
 
 ## What it records
@@ -19,14 +19,14 @@ Chapters, recorded in real Chromium contexts and concatenated into one video:
 1. **Scripted journey (UJ-001…UJ-004)** — login, sort, add two products, cart check, checkout totals, order confirmation; paced with `--step-pause` (default 6 s) and a screenshot per step.
 2. **Live LLM agent journey** — the **Streamlit Run journey tab** streams a real `qwen3:4b` agent run (default `login_demo.md`, ~333 s) into the recording. Streamlit is started with `PHOENIX_COLLECTOR_ENDPOINT=http://127.0.0.1:6006/v1/traces`, so the agent subprocess also exports Phoenix traces. After completion the local Allure 3 report is re-exported to include the new run.
 3. **Live evidence tour** — 8 surfaces, each scrolled for `--dwell` seconds (default 30 s): **Streamlit Verify**, **Gradio Verify**, **Allure 3 local** (`:8099`), **Grafana UI Journey Evidence** (`:3300`), **Prometheus** (`:9190`), **Phoenix** (`:6006`), **GitHub Pages Allure** and **GitHub Actions workflow runs**.
-4. **Summary dwell** — if the chapters total less than `--min-duration`, a summary page is scrolled until the video reaches the minimum.
+4. **Summary dwell** — if the chapters total less than `--min-duration`, a summary page is scrolled until the video reaches the minimum (this run: 7 s padding to reach 600 s).
 
 ## Connected components (all recorded live)
 
 | Component | What the video shows | How it is verified |
 |---|---|---|
 | SauceDemo application | Login → sort → add 2 → cart → checkout totals → confirmation | 7 steps recorded `PASS`; screenshots + trace |
-| Streamlit Run journey (`ui/app.py`, `:8511`) | Live LLM agent run streaming log output | `live-agent.json`: `finished=true`, `verdict=PASS`, 332.65 s, 28 periodic screenshots |
+| Streamlit Run journey (`ui/app.py`, `:8511`) | Live LLM agent run streaming log output, with a **1 s heartbeat/elapsed timer** (`[ Ns] waiting for the model…`) so thinking phases never look frozen; log header logged before slow observability imports | `live-agent.json`: `finished=true`, `verdict=PASS`, 283.23 s, 28 periodic screenshots |
 | Streamlit Verify tab | Checks + step table for the latest run | waits for “Verification checks” |
 | Gradio Verify (`ui/gradio_app.py`, `:7860`) | Verify tab after clicking Verify | waits for “Verification checks” |
 | Allure 3 local report | Re-exported after the live agent run (36 runs exported) | waits for “Allure Report” |
@@ -40,9 +40,9 @@ Chapters, recorded in real Chromium contexts and concatenated into one video:
 
 | Artefact | Value |
 |---|---|
-| Combined video | `runs/journey-video/journey-evidence-video.mp4` — **639.16 s**, 1280×720, h264, **7,407,905 bytes**; min duration met (`≥600 s`) |
-| Sampled frames | early / middle / late at 10 % / 50 % / 90 % — brightness 249.4 / 248.3 / 247.7, all non-blank and distinct |
-| Clips | journey `…webm` (paced, ~40 s) + live agent `…webm` (~333 s) + tour `…webm` (~273 s) |
+| Combined video | `runs/journey-video/journey-evidence-video.mp4` — **605.72 s**, 1280×720, h264, **7,756,255 bytes**; min duration met (`≥600 s`) |
+| Sampled frames | early / middle / late at 10 % / 50 % / 90 % — all non-blank and distinct (see manifest) |
+| Clips | journey `…webm` (paced, ~40 s) + live agent `…webm` (~283 s) + tour `…webm` (~273 s) + 7 s summary dwell |
 | Screenshots | 7 journey steps + 28 live-agent + 8 tour surfaces |
 | Trace | `journey-trace.zip` (Playwright trace of the scripted journey) |
 | Manifest | `evidence-manifest.json` — commit, clips, verification, `live_agent`, 8 surfaces |
@@ -67,6 +67,16 @@ python3 -m http.server 8099 --bind 127.0.0.1
 - **Sampled frames:** extracted at 10 / 50 / 90 %, brightness-checked (not blank) and compared pairwise (distinct).
 - **Pytest e2e test:** `tests/e2e/journeys/test_uj_006_journey_video.py` records the scripted journey in a worker thread, asserts 7 steps PASS, trace + video exist, and verifies the video (skipped when ffmpeg/ffprobe are unavailable).
 - **Honesty:** a surface that cannot be reached is recorded as `ok: false` with its error; the Allure verdict requires the scripted journey, video verification and — when run — the live agent run to pass.
+
+## Review fix (2026-12-27): “UI Journey Tester takes so long and displays nothing”
+
+Review of the first 10-minute recording found the Streamlit Run-tab chapter looked frozen for long stretches. Root causes and fixes:
+
+1. `setup_observability()` ran **before** the run header was logged, so Phoenix's slow import delayed the first visible log lines — `src/agent.py` now logs the header first and enables observability afterwards.
+2. The Run tab only repainted when a new CLI line arrived (gaps of 30–90 s during `qwen3:4b` thinking). `ui/app.py::run_journey` now reads the subprocess output on a reader thread and repaints `box.code` **every second** with a heartbeat line `[ Ns] waiting for the model… N log line(s) received`.
+3. `_Service.stop()` now waits for SIGTERM then falls back to SIGKILL, so Streamlit/Gradio never stay bound to `:8511`/`:7860` after a run.
+
+Re-verified: the Run-tab DOM shows the ticking heartbeat every second; the re-recorded video is 605.72 s with live agent PASS in 283.23 s and 8/8 surfaces OK.
 
 ## Limits
 
