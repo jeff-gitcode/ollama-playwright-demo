@@ -22,8 +22,10 @@ dev = [
     "allure-pytest>=2.16.2",
     "gradio>=6.34.0",
     "nest-asyncio>=1.6.0",
+    "pillow>=13.0.0",
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
+    "pytest-cov>=7.1.0",
     "pytest-playwright>=0.10.0",
     "streamlit>=1.69.0",
 ]
@@ -40,4 +42,14 @@ markers = [
     "e2e: deterministic scripted Playwright journey tests",
     "smoke: critical happy-path E2E journeys (PR pipeline)",
     "regression: negative and edge E2E journeys",
+    "visual: visual baseline comparisons (chromium only)",
 ]
+
+[tool.coverage.run]
+source = ["src"]
+
+[tool.coverage.report]
+show_missing = true
+
+[tool.coverage.xml]
+output = "coverage.xml"

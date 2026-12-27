@@ -118,14 +118,16 @@ def main() -> int:
     parser.add_argument("--mermaid-cmd", help="Path to a Mermaid CLI (mmdc) binary")
     parser.add_argument("--puppeteer-config", help="Puppeteer config JSON for mmdc (-p)")
     parser.add_argument("--timeout", type=float, default=1800.0, help="Per-step timeout in seconds")
+    parser.add_argument("--coverage", action="store_true", help="Collect coverage for src/ (term + coverage.xml)")
     args = parser.parse_args()
 
     results: list[tuple[str, bool, str]] = []
 
     if not args.skip_unit:
-        ok, detail = run_cmd(
-            "unit tests (pytest)", [sys.executable, "-m", "pytest", "-q"], args.timeout
-        )
+        pytest_cmd = [sys.executable, "-m", "pytest", "-q"]
+        if args.coverage:
+            pytest_cmd += ["--cov=src", "--cov-report=term-missing", "--cov-report=xml"]
+        ok, detail = run_cmd("unit tests (pytest)", pytest_cmd, args.timeout)
         results.append(("unit-tests", ok, detail))
 
     markdown_problems = check_markdown()

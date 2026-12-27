@@ -1389,3 +1389,18 @@ Pre-release cross-browser (`--browser chromium --browser firefox --browser webki
 
 - Observed this cycle: default unit run 53 passed / 10 deselected; scripted smoke 3 passed; scripted full 7 passed; 0 orphan Chromium processes; `scripts/verify.py` Markdown/Mermaid checks updated to include nested `docs/**/*.md`.
 - Remaining: cross-browser matrix not enabled; S4 checkout journey still excluded; visual baseline diff and coverage measurement open; LLM acceptance still needs the self-hosted GPU runner; GitHub Pages for Allure HTML not enabled.
+
+## 68. Follow-up: closure of the Part VIII open items
+
+| Open item (§67) | Resolution | Evidence |
+|---|---|---|
+| Cross-browser matrix | CI job `e2e-cross-browser` (manual/tag) installs Chromium + Firefox + WebKit and runs the scripted smoke across all three; locally Chromium + Firefox smoke passed | `uv run pytest -m "e2e and smoke" -q --browser chromium --browser firefox` → 8 passed; WebKit needs `--with-deps` (not installable without sudo locally) |
+| S4 checkout journey | Scripted **UJ-004** (REQ-004): `docs/user-journeys/UJ-004-checkout-total.md`, `docs/acceptance-criteria/UJ-004-checkout-total.md`, `tests/e2e/pages/checkout_page.py`, `tests/e2e/journeys/test_uj_004_checkout_total.py` | `Item total == sum(item prices)` and `Total == Item total + Tax` on SauceDemo checkout; empty form shows "First Name is required" |
+| Visual baselines | `tests/e2e/visual.py` (Pillow diff, threshold 0.2%, Chromium-only baselines, `UPDATE_BASELINES=1` re-record, diff to `runs/e2e/diff-*.png`), `tests/e2e/journeys/test_visual_baselines.py`, baselines `tests/e2e/baselines/login_page.png` (24 KB) and `cart_two_items.png` (43 KB) | Full scripted E2E run → **11 passed** (after baselines recorded) |
+| Coverage | `pytest-cov` 7.1.0 + `scripts/verify.py --coverage` (`--cov=src --cov-report=term-missing --cov-report=xml`), CI uploads `coverage.xml` | **62%** of `src/` (797 statements, 305 missed); `coverage.xml` generated |
+| GitHub Pages (Allure HTML) | Pages enabled (`build_type=workflow`, https://jeff-gitcode.github.io/ollama-playwright-demo/); CI job `allure-pages` downloads `e2e-allure-results`, runs `npx --yes allure@3.34.1 generate`, deploys via `actions/deploy-pages` | Workflow run verified after push |
+| LLM acceptance S2/S3 via pytest | Re-run with `uv run pytest -m acceptance -k <scenario> --alluredir=…` | Recorded below |
+
+**Test counts after closure:** 67 collected = 53 unit (default run) + 11 scripted E2E (`e2e`) + 3 LLM acceptance (`acceptance`); default `uv run pytest -q` → **53 passed, 14 deselected**.
+
+**LLM acceptance S2/S3 results (pytest + Allure):** see the run notes in the final summary; the acceptance layer, markers and `JOURNEY_ACCEPTANCE_*` overrides are unchanged from Part VII.

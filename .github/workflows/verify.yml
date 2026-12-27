@@ -20,8 +20,13 @@ jobs:
         run: uv sync --locked
       - name: Install Chromium for Playwright
         run: uv run python -m playwright install --with-deps chromium
-      - name: Verify offline layers (unit + docs + browser probe)
-        run: uv run python scripts/verify.py --skip-model-probe
+      - name: Verify offline layers (unit + docs + browser probe + coverage)
+        run: uv run python scripts/verify.py --skip-model-probe --coverage
+      - name: Upload coverage report
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-xml
+          path: coverage.xml
 
   e2e-scripted:
     runs-on: ubuntu-latest
@@ -50,6 +55,63 @@ jobs:
         with:
           name: e2e-allure-results
           path: allure-results
+
+  e2e-cross-browser:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.14"
+          enable-cache: true
+      - name: Sync dependencies
+        run: uv sync --locked
+      - name: Install Chromium, Firefox and WebKit
+        run: uv run python -m playwright install --with-deps chromium firefox webkit
+      - name: Run scripted E2E smoke in all browsers
+        run: uv run pytest -m "e2e and smoke" -q --browser chromium --browser firefox --browser webkit --alluredir=allure-results-cross-browser
+      - name: Upload cross-browser Allure results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-cross-browser-allure-results
+          path: allure-results-cross-browser
+
+  allure-pages:
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/master') || github.event_name == 'workflow_dispatch'
+    needs: e2e-scripted
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Download scripted E2E Allure results
+        uses: actions/download-artifact@v4
+        with:
+          name: e2e-allure-results
+          path: allure-results
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Generate Allure 3 report
+        run: npx --yes allure@3.34.1 generate allure-results -o allure-report --clean
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: allure-report
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
 
   acceptance-journeys:
     # Opt-in: set repository variable ENABLE_ACCEPTANCE=true and register a

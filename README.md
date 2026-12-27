@@ -27,7 +27,7 @@ flowchart LR
 | G-3 | First end-to-end S1 login run (headed) | PASS |
 | G-4 | 3 consecutive headed + 1 headless S1 PASS; exit codes 0/1/2; timeout cleanup | PASS |
 | G-5 | Relation scenarios S2 `sort_order`, S3 `cart_count` | PASS (1 verified PASS each; S4 excluded) |
-| G-6 | Optional scripted baseline / CI | Not started (optional) |
+| G-6 | Scripted E2E suite + CI + evidence pages | PASS |
 
 ## Prerequisites
 
@@ -213,8 +213,10 @@ uv run pytest -m e2e --alluredir=allure-results -q
 ```
 
 - Layout: `tests/e2e/conftest.py` (base URL + login/inventory fixtures),
-  `tests/e2e/pages/` (LoginPage, InventoryPage, CartPage), `tests/e2e/journeys/`
-  (`test_uj_001_login.py`, `test_uj_002_sort_order.py`, `test_uj_003_cart_count.py`).
+  `tests/e2e/pages/` (LoginPage, InventoryPage, CartPage, CheckoutPage),
+  `tests/e2e/journeys/` (`test_uj_001_login.py`, `test_uj_002_sort_order.py`,
+  `test_uj_003_cart_count.py`, `test_uj_004_checkout_total.py`,
+  `test_visual_baselines.py`), `tests/e2e/visual.py`, `tests/e2e/baselines/`.
 - Markers: `e2e`, `smoke`, `regression`; the default `uv run pytest -q` runs unit tests
   only (`addopts = "-p no:phoenix -m 'not acceptance and not e2e'"`).
 - Failure evidence: `--tracing=retain-on-failure --screenshot=only-on-failure`,
@@ -222,8 +224,18 @@ uv run pytest -m e2e --alluredir=allure-results -q
 - Planning artefacts: `docs/user-journey-e2e-plan.md`,
   `docs/requirements/journey-requirements.md`, `docs/user-journeys/UJ-*.md`,
   `docs/acceptance-criteria/UJ-*.md`, `docs/test-matrix/traceability.md`.
-- CI: the `e2e-scripted` job in `.github/workflows/verify.yml` runs smoke on PR/push and
-  the full suite on master; Allure results are uploaded as an artifact.
+- UJ-004 adds the checkout journey: `Item total == sum(item prices)` and `Total == Item total + Tax`
+  (customer info required).
+- Visual baselines (`tests/e2e/baselines/*.png`, Chromium only) are compared with Pillow;
+  `UPDATE_BASELINES=1` re-records; mismatches write `runs/e2e/diff-*.png`.
+- Cross-browser smoke: `uv run pytest -m "e2e and smoke" -q --browser chromium --browser firefox`
+  (8 passed locally); WebKit + all three browsers run in CI job `e2e-cross-browser` (manual/tag).
+- Coverage: `uv run python scripts/verify.py --skip-model-probe --coverage` → `coverage.xml`
+  (currently 62% of `src/`).
+- CI jobs in `.github/workflows/verify.yml`: `offline-verification` (+ coverage artifact),
+  `e2e-scripted` (smoke on PR / full on master), `e2e-cross-browser` (manual/tag),
+  `allure-pages` (master → https://jeff-gitcode.github.io/ollama-playwright-demo/),
+  `acceptance-journeys` (opt-in GPU runner).
 
 ## Configuration
 

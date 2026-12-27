@@ -10,7 +10,7 @@
 | Kind | Document | IDs | Meaning |
 |---|---|---|---|
 | Tool-user journeys | `docs/system-architecture.md` Part III | J1–J8 | How an engineer sets up, runs, diagnoses, authors, maintains and audits journeys with this repo's tooling |
-| Application journeys (E2E target) | this plan + `docs/user-journeys/` | UJ-001…UJ-003 | What the application under test (SauceDemo practice site) must do for a user |
+| Application journeys (E2E target) | this plan + `docs/user-journeys/` | UJ-001…UJ-004 | What the application under test (SauceDemo practice site) must do for a user |
 
 The E2E suite described here tests the **application journeys** (UJ-001 login, UJ-002 sort order, UJ-003 cart count) using the **tooling and evidence model** described in `system-architecture.md` (Part VI traces/screenshots, Allure, Part VII CI). The LLM-agent layer (`tests/acceptance/test_scenarios.py`, S1–S3) stays as an exploratory, opt-in layer; deterministic scripted tests own the CI gates.
 
@@ -50,6 +50,7 @@ The E2E suite described here tests the **application journeys** (UJ-001 login, U
 | P3 Evidence | Allure results + traces/screenshots from the scripted suite; traceability matrix | `jeff-release-observability-skill` | Trace on failure, Allure attachments, matrix entries |
 | P4 CI/CD levels | `.github/workflows/verify.yml` job `e2e-scripted` | `jeff-feature-implementation-skill` | PR runs smoke, master runs full regression; LLM acceptance still gated |
 | P5 DoD + approval gates | Checklist below; human approval for AC changes | `jeff-sdlc-orchestrator-skill` | Release review uses the checklist |
+| Closure | UJ-004 checkout, visual baselines, cross-browser CI, coverage, Allure Pages, S2/S3 LLM acceptance re-run | — | All Part VIII open items addressed |
 
 ## 5. Test data and environment
 
@@ -74,7 +75,7 @@ The E2E suite described here tests the **application journeys** (UJ-001 login, U
 
 ## 7. Out of scope / follow-ups
 
-- Cross-browser matrix (Firefox/WebKit) is documented as the pre-release level but only Chromium is exercised in CI today.
-- S4 `checkout_total` remains excluded from the agent suite; a scripted checkout journey can be added later.
-- Visual baseline diffing, coverage measurement and GitHub Pages publication remain open.
+- Cross-browser matrix: Chromium + Firefox verified locally (smoke 8 passed); WebKit + all three browsers run in CI job `e2e-cross-browser` (manual/tag) with `playwright install --with-deps`.
+- S4 `checkout_total` remains excluded from the LLM agent suite; it is now covered by the scripted journey **UJ-004** (`tests/e2e/journeys/test_uj_004_checkout_total.py`).
+- Visual baseline diffing (`tests/e2e/visual.py`, Chromium baselines), coverage (`verify.py --coverage`, 62% of `src/`) and GitHub Pages Allure publication (`allure-pages` job) are implemented.
 - The LLM-agent acceptance suite still requires a self-hosted GPU runner (`ENABLE_ACCEPTANCE=true`).

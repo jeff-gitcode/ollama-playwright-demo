@@ -6,6 +6,8 @@ import re
 
 from playwright.sync_api import Page, expect
 
+from pages.checkout_page import CheckoutPage
+
 
 class CartPage:
     def __init__(self, page: Page) -> None:
@@ -31,3 +33,9 @@ class CartPage:
 
     def remove_first(self) -> None:
         self.page.get_by_role("button", name="Remove").first.click()
+
+    def checkout(self) -> CheckoutPage:
+        self.page.locator("[data-test='checkout']").click()
+        checkout = CheckoutPage(self.page)
+        checkout.expect_step_one()
+        return checkout
